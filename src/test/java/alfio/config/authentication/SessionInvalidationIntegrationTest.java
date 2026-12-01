@@ -31,7 +31,6 @@ import alfio.repository.user.UserRepository;
 import alfio.test.config.AccessServiceMvcConfiguration;
 import alfio.test.config.AccessServiceWebSecurityConfiguration;
 import alfio.test.util.AlfioIntegrationTest;
-import alfio.util.PasswordGenerator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -200,7 +199,8 @@ class SessionInvalidationIntegrationTest {
         phone.login(user.getUsername(), user.getPassword());
         assertEquals(200, phone.get(CURRENT_USER_URL));
 
-        var newPassword = PasswordGenerator.generateRandomPassword();
+        // fixed value: a random one may miss a digit or a symbol, and the strength check would refuse it
+        var newPassword = "N3w-Password!";
         var payload = "{\"oldPassword\":\"" + user.getPassword() + "\",\"newPassword\":\"" + newPassword + "\",\"newPasswordConfirm\":\"" + newPassword + "\"}";
         var response = laptop.postJson(CURRENT_USER_URL + "/update-password", payload);
         assertEquals(200, response.statusCode());
