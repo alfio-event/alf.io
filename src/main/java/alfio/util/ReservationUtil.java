@@ -230,6 +230,8 @@ public class ReservationUtil {
             bindingResult.reject(ErrorsCode.STEP_1_SEATS_NOT_AVAILABLE);
         } catch (InvalidSeatSelectionException invalidSeats) {
             bindingResult.reject(ErrorsCode.STEP_1_INVALID_SEATS);
+        } catch (SeatSelectionRequiredException seatsRequired) {
+            bindingResult.reject(ErrorsCode.STEP_1_SEATS_REQUIRED);
         } catch (MissingSpecialPriceTokenException missing) {
             bindingResult.reject(ErrorsCode.STEP_1_ACCESS_RESTRICTED);
         } catch (InvalidSpecialPriceTokenException invalid) {

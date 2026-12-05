@@ -28,6 +28,7 @@ public interface ErrorsCode {
     String STEP_1_NOT_ENOUGH_TICKETS = "error.STEP_1_NOT_ENOUGH_TICKETS";
     String STEP_1_SEATS_NOT_AVAILABLE = "error.STEP_1_SEATS_NOT_AVAILABLE";
     String STEP_1_INVALID_SEATS = "error.STEP_1_INVALID_SEATS";
+    String STEP_1_SEATS_REQUIRED = "error.STEP_1_SEATS_REQUIRED";
     
     String STEP_1_CODE_NOT_FOUND = "error.STEP_1_CODE_NOT_FOUND";
 

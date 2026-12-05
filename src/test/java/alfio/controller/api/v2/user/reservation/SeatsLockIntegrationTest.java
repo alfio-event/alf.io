@@ -21,20 +21,27 @@ import alfio.config.DataSourceConfiguration;
 import alfio.config.Initializer;
 import alfio.controller.api.ControllerConfiguration;
 import alfio.extension.ExtensionService;
+import alfio.manager.AdminReservationManager;
 import alfio.manager.EventManager;
 import alfio.manager.TicketReservationManager;
 import alfio.manager.support.reservation.InvalidSeatSelectionException;
+import alfio.manager.support.reservation.SeatSelectionRequiredException;
 import alfio.manager.support.reservation.SeatsNotAvailableException;
+import alfio.manager.system.ConfigurationManager;
 import alfio.manager.user.UserManager;
 import alfio.model.Event;
+import alfio.model.ExtensionLog;
 import alfio.model.PriceContainer;
+import alfio.model.Ticket;
 import alfio.model.TicketCategory;
 import alfio.model.metadata.AlfioMetadata;
+import alfio.model.modification.ConfigurationModification;
 import alfio.model.modification.DateTimeModification;
 import alfio.model.modification.TicketCategoryModification;
 import alfio.model.modification.TicketReservationModification;
 import alfio.model.modification.TicketReservationWithOptionalCodeModification;
 import alfio.repository.EventRepository;
+import alfio.repository.ExtensionLogRepository;
 import alfio.repository.TicketRepository;
 import alfio.repository.TicketCategoryRepository;
 import alfio.repository.system.ConfigurationRepository;
@@ -74,6 +81,10 @@ class SeatsLockIntegrationTest {
     private final TicketReservationManager ticketReservationManager;
     private final TicketCategoryRepository ticketCategoryRepository;
     private final TicketRepository ticketRepository;
+    private final AdminReservationManager adminReservationManager;
+    private final ConfigurationManager configurationManager;
+    private final ExtensionLogRepository extensionLogRepository;
+    private String username;
 
     @Autowired
     SeatsLockIntegrationTest(OrganizationRepository organizationRepository,
@@ -85,7 +96,13 @@ class SeatsLockIntegrationTest {
                              TicketCategoryRepository ticketCategoryRepository,
                              TicketRepository ticketRepository,
                              TicketReservationManager ticketReservationManager,
-                             ExtensionService extensionService) {
+                             ExtensionService extensionService,
+                             AdminReservationManager adminReservationManager,
+                             ConfigurationManager configurationManager,
+                             ExtensionLogRepository extensionLogRepository) {
+        this.adminReservationManager = adminReservationManager;
+        this.configurationManager = configurationManager;
+        this.extensionLogRepository = extensionLogRepository;
         this.organizationRepository = organizationRepository;
         this.userManager = userManager;
         this.extensionService = extensionService;
@@ -109,7 +126,9 @@ class SeatsLockIntegrationTest {
                     new DateTimeModification(LocalDate.now(clock).plusDays(1), LocalTime.now(clock)),
                     DESCRIPTION, new BigDecimal("10.00"), false, "", false, null, null, null, null, null, 0, null, null, AlfioMetadata.empty())
             );
-            return initEvent(categories, organizationRepository, userManager, eventManager, eventRepository, List.of(), Event.EventFormat.IN_PERSON, PriceContainer.VatStatus.INCLUDED).getLeft();
+            var eventAndUser = initEvent(categories, organizationRepository, userManager, eventManager, eventRepository, List.of(), Event.EventFormat.IN_PERSON, PriceContainer.VatStatus.INCLUDED);
+            username = eventAndUser.getRight();
+            return eventAndUser.getLeft();
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
@@ -127,7 +146,7 @@ class SeatsLockIntegrationTest {
 
     private List<String> seatsInReservation(String reservationId) {
         return ticketRepository.findTicketsInReservation(reservationId).stream()
-            .sorted(Comparator.comparing(alfio.model.Ticket::getId))
+            .sorted(Comparator.comparing(Ticket::getId))
             .map(ticket -> ticketRepository.getTicketMetadata(ticket.getId()).getSeatId().orElse(null))
             .toList();
     }
@@ -156,7 +175,8 @@ class SeatsLockIntegrationTest {
     @Test
     void requestWithoutSeatsDoesNotCallTheProvider() {
         var event = createEvent();
-        // the test script throws on an empty seat list, so a successful reservation proves it was not called
+        // SEAT_SELECTION_REQUIRED is off by default, so a request without seats is accepted.
+        // The test script throws on an empty seat list, so a successful reservation proves it was not called
         var reservationId = reserve(event, 2, null);
         var seats = seatsInReservation(reservationId);
         assertEquals(2, seats.size());
@@ -174,11 +194,42 @@ class SeatsLockIntegrationTest {
     void expiredReservationReleasesTheSeat() {
         var event = createEvent();
         var reservationId = reserve(event, 1, List.of("B-7"));
-        var ticketIds = ticketRepository.findTicketsInReservation(reservationId).stream().map(alfio.model.Ticket::getId).toList();
+        var ticketIds = ticketRepository.findTicketsInReservation(reservationId).stream().map(Ticket::getId).toList();
         ticketReservationManager.cancelPendingReservation(reservationId, true, null);
         for (var ticketId : ticketIds) {
             assertEquals(Optional.empty(), ticketRepository.getTicketMetadata(ticketId).getSeatId());
         }
         assertTrue(ticketRepository.findTicketsInReservation(reservationId).isEmpty());
+    }
+
+    @Test
+    void requiredSeatSelectionRefusesRequestWithoutSeats() {
+        var event = createEvent();
+        configurationManager.saveAllEventConfiguration(event.getId(), event.getOrganizationId(),
+            List.of(new ConfigurationModification(null, "SEAT_SELECTION_REQUIRED", "true")), owner(username));
+        assertThrows(SeatSelectionRequiredException.class, () -> reserve(event, 1, null));
+        var reservationId = reserve(event, 1, List.of("D-1"));
+        assertEquals(List.of("D-1"), seatsInReservation(reservationId));
+    }
+
+    @Test
+    void cancelledTicketSendsItsSeatToTheProvider() {
+        var event = createEvent();
+        // the extension log outlives the test, so the seat id is unique to this run
+        var keptSeat = "C-" + UUID.randomUUID();
+        var releasedSeat = "C-" + UUID.randomUUID();
+        var reservationId = reserve(event, 2, List.of(keptSeat, releasedSeat));
+        var releasedTicketId = ticketRepository.findTicketsInReservation(reservationId).stream()
+            .filter(ticket -> ticketRepository.getTicketMetadata(ticket.getId()).getSeatId().orElseThrow().equals(releasedSeat))
+            .map(Ticket::getId)
+            .findFirst()
+            .orElseThrow();
+        var result = adminReservationManager.removeTickets(event.getShortName(), reservationId, List.of(releasedTicketId), List.of(), false, false, owner(username));
+        assertTrue(result.isSuccess());
+        var logs = extensionLogRepository.getPage(null, "syncSeatsLock", ExtensionLog.Type.INFO.name(), 100, 0).stream()
+            .map(ExtensionLog::getDescription)
+            .toList();
+        assertTrue(logs.contains("released seats: " + releasedSeat), "TICKET_CANCELLED did not carry the released seat: " + logs);
+        assertTrue(logs.stream().noneMatch(log -> log.contains(keptSeat)));
     }
 }

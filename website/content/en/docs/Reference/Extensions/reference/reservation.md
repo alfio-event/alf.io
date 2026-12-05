@@ -143,6 +143,45 @@ Fired **synchronously** when a reservation needs to be validated. No result expe
     </table>
 </div>
 
+### Reservation seats lock
+`RESERVATION_SEATS_LOCK`
+
+Fired **synchronously** when a reservation request carries seats, after alf.io has assigned the tickets and before it returns the reservation ID. The script asks the external seating provider to hold the seats until the reservation expires. A request without seats does not fire this event.
+
+Expected result is [`SeatsLockResult`](https://github.com/alfio-event/alf.io/blob/main/src/main/java/alfio/model/extension/SeatsLockResult.java). To accept the seats, return `{ locked: true }`. To refuse them, return `{ locked: false, unavailableSeats: [...] }` with the IDs of the seats that are already taken. In that case, alf.io refuses the reservation with the error `STEP_1_SEATS_NOT_AVAILABLE`. If the script throws an error or returns `null`, or if no script handles the event, alf.io refuses the reservation as well.
+
+When alf.io accepts the seats, it stores each seat ID in the metadata of its ticket. Use `RESERVATION_EXPIRED`, `RESERVATION_CANCELLED` and `TICKET_CANCELLED` to release the seats, and `RESERVATION_CONFIRMED` to mark them as sold.
+<div class="table-responsive table-hover">
+    <table class="table table-sm td-initial">
+        <thead>
+            <tr>
+                <th>Variable</th>
+                <th>Type</th>
+                <th>About</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><code>reservationId</code></td>
+                <td><code>String</code></td>
+                <td>Reservation ID</td>
+            </tr>
+            <tr>
+                <td><code>expiration</code></td>
+                <td><code>String</code></td>
+                <td>When the reservation expires if it is not paid, as an ISO-8601 instant (e.g. <code>2026-01-31T10:15:30Z</code>)</td>
+            </tr>
+            <tr>
+                <td><code>seats</code></td>
+                <td><code>List&lt;Map&lt;String, Object&gt;&gt;</code></td>
+                <td>The requested seats, one for each ticket. Each item has <code>ticketId</code> (<code>int</code>), <code>ticketCategoryId</code> (<code>int</code>) and <code>seatId</code> (<code>String</code>), the seat ID as defined by the seating provider</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+
+To make seat selection mandatory for an event, set the event configuration key `SEAT_SELECTION_REQUIRED` to `true`. With this setting, alf.io refuses a reservation request without seats with the error `STEP_1_SEATS_REQUIRED`.
+
 ### Tax ID validation
 `TAX_ID_NUMBER_VALIDATION`
 

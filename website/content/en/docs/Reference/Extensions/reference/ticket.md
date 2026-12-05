@@ -78,6 +78,11 @@ Fired **synchronously** once one or more tickets (but not the entire reservation
                 <td><code>Map&lt;String, List&lt;String&gt;&gt;</code></td>
                 <td>Additional information provided by the ticket holder</td>
             </tr>
+            <tr>
+                <td><code>seatIds</code></td>
+                <td><code>Collection&lt;String&gt;</code></td>
+                <td>IDs of the seats held by the cancelled tickets through <a href="../reservation/#reservation-seats-lock"><code>RESERVATION_SEATS_LOCK</code></a>. Empty if the tickets had no seats</td>
+            </tr>
         </tbody>
     </table>
 </div>
