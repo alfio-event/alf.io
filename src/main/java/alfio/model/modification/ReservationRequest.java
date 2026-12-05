@@ -29,6 +29,14 @@ public interface ReservationRequest {
     Integer getQuantity();
     List<Map<String, String>> getMetadata();
 
+    /**
+     * Seat ids chosen by the buyer, one for each ticket in the same order as the tickets.
+     * Empty when the event does not use seat selection.
+     */
+    default List<String> getSeats() {
+        return List.of();
+    }
+
     default List<AttendeeData> getAttendees() {
         return metadataToAttendeesList(getQuantity(), getMetadata());
     }

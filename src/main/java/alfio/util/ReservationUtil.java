@@ -226,6 +226,10 @@ public class ReservationUtil {
                 log.error("cannot acquire subscription", nete);
                 bindingResult.reject("show-subscription.sold-out.message");
             }
+        } catch (SeatsNotAvailableException seatsNotAvailable) {
+            bindingResult.reject(ErrorsCode.STEP_1_SEATS_NOT_AVAILABLE);
+        } catch (InvalidSeatSelectionException invalidSeats) {
+            bindingResult.reject(ErrorsCode.STEP_1_INVALID_SEATS);
         } catch (MissingSpecialPriceTokenException missing) {
             bindingResult.reject(ErrorsCode.STEP_1_ACCESS_RESTRICTED);
         } catch (InvalidSpecialPriceTokenException invalid) {
