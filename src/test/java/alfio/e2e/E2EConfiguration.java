@@ -19,6 +19,9 @@ package alfio.e2e;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.Dimension;
+import org.openqa.selenium.firefox.FirefoxDriver;
+import org.openqa.selenium.firefox.FirefoxOptions;
 import org.openqa.selenium.remote.DesiredCapabilities;
 import org.openqa.selenium.remote.LocalFileDetector;
 import org.openqa.selenium.remote.RemoteWebDriver;
@@ -96,7 +99,13 @@ class E2EConfiguration {
             var githubBuildNumber = "-" + env.getProperty("github.run.number", "NA");
             return sessionName -> build(browser, url, githubBuildNumber, sessionName);
         } else {
-            return localChrome();
+            // the window width can be reduced to reproduce the layout of the BrowserStack browsers (~930px wide)
+            int width = env.getProperty("e2e.window.width", Integer.class, WINDOW_WIDTH);
+            return switch (env.getProperty("e2e.browser", "chrome")) {
+                case "chrome" -> localChrome(width);
+                case "firefox" -> localFirefox(width, env.getProperty("e2e.firefox.binary"));
+                default -> throw new IllegalStateException("unsupported local browser " + env.getProperty("e2e.browser"));
+            };
         }
     }
 
@@ -107,12 +116,12 @@ class E2EConfiguration {
      * On a desktop, the compositor stops drawing a covered window and its animations freeze, so the dialogs
      * never become usable: run the tests on a virtual display with e2e-test.sh.
      */
-    private static BrowserWebDriver.Factory localChrome() {
-        LOGGER.info("e2e profile detected, outside of CI. Using local ChromeDriver");
+    private static BrowserWebDriver.Factory localChrome(int width) {
+        LOGGER.info("e2e profile detected, outside of CI. Using local ChromeDriver, window width {}", width);
         var options = new ChromeOptions();
         options.addArguments(
             // a fixed size, so that the layout does not depend on the screen the tests run on
-            "--window-size=" + WINDOW_WIDTH + "," + WINDOW_HEIGHT,
+            "--window-size=" + width + "," + WINDOW_HEIGHT,
             // Chrome throttles the timers and the animations of the windows it believes hidden
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
@@ -122,5 +131,25 @@ class E2EConfiguration {
         );
         options.setExperimentalOption("prefs", Map.of("intl.accept_languages", "en"));
         return _ -> new BrowserWebDriver(BrowserWebDriver.Browser.CHROME, new ChromeDriver(options));
+    }
+
+    /**
+     * A real, windowed Firefox, with the same window size and language as {@link #localChrome(int)}.
+     */
+    private static BrowserWebDriver.Factory localFirefox(int width, String binary) {
+        LOGGER.info("e2e profile detected, outside of CI. Using local GeckoDriver, window width {}", width);
+        var options = new FirefoxOptions();
+        // e.g. the snap's real binary, /snap/firefox/current/usr/lib/firefox/firefox: /usr/bin/firefox is a wrapper script
+        if (binary != null) {
+            options.setBinary(binary);
+        }
+        // the admin follows the browser's language: the tests look for the English texts
+        options.addPreference("intl.accept_languages", "en");
+        options.addPreference("intl.locale.requested", "en-US");
+        return _ -> {
+            var driver = new FirefoxDriver(options);
+            driver.manage().window().setSize(new Dimension(width, WINDOW_HEIGHT));
+            return new BrowserWebDriver(BrowserWebDriver.Browser.FIREFOX, driver);
+        };
     }
 }

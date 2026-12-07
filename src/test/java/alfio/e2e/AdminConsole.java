@@ -671,12 +671,14 @@ class AdminConsole {
         clickWithJs(driver, findInShadowRoot(dialogHost, "sl-button[variant='warning']"));
         wait.until(_ -> dialog.getDomAttribute("open") == null);
 
+        // the notes column is hidden (.hide-small) when the table is narrow, and getText() returns "" for a hidden
+        // element: read the DOM text instead
         new WebDriverWait(driver, Duration.ofSeconds(30))
             .ignoring(StaleElementReferenceException.class)
             .withMessage(() -> "notes for " + customerName + " have not been updated")
             .until(_ -> confirmedPaymentRows().stream()
                 .filter(row -> row.getText().contains(customerName))
-                .anyMatch(row -> row.findElement(By.cssSelector("td.notes")).getText().contains(notes)));
+                .anyMatch(row -> String.valueOf(row.findElement(By.cssSelector("td.notes")).getDomProperty("textContent")).contains(notes)));
     }
 
     /**

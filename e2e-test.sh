@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run the E2E tests in a real, windowed Chrome on a virtual display (Xvfb).
+# Run the E2E tests in a real, windowed Chrome or Firefox on a virtual display (Xvfb).
 #
 # Don't run them headless (it hides failures that happen in CI) nor on your desktop: the compositor stops
 # drawing a covered window, its animations freeze and the tests time out waiting for the dialogs.
@@ -9,6 +9,9 @@ set -euo pipefail
 # Usage (any argument is passed to Gradle):
 #   ./e2e-test.sh
 #   ./e2e-test.sh --tests 'alfio.e2e.SettingsE2ETest'
+#   E2E_BROWSER=firefox ./e2e-test.sh          (default: chrome)
+#   E2E_FIREFOX_BINARY=/snap/firefox/current/usr/lib/firefox/firefox  (when firefox in PATH is a wrapper script)
+#   E2E_WINDOW_WIDTH=930 ./e2e-test.sh         (default: 1920, BrowserStack windows are ~930px wide)
 #
 # Required: Chrome, xvfb-run (Debian/Ubuntu: apt install xvfb), and the E2E_* variables described in
 # the E2E section of CONTRIBUTING.md.
