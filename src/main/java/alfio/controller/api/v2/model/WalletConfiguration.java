@@ -16,20 +16,5 @@
  */
 package alfio.controller.api.v2.model;
 
-public class WalletConfiguration {
-    private final boolean gWalletEnabled;
-    private final boolean passEnabled;
-
-    public WalletConfiguration(boolean gWalletEnabled, boolean passEnabled) {
-        this.gWalletEnabled = gWalletEnabled;
-        this.passEnabled = passEnabled;
-    }
-
-    public boolean isgWalletEnabled() {
-        return gWalletEnabled;
-    }
-
-    public boolean isPassEnabled() {
-        return passEnabled;
-    }
+public record WalletConfiguration(boolean gWalletEnabled, boolean passEnabled) {
 }

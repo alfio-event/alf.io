@@ -38357,7 +38357,7 @@
       "WalletConfiguration" : {
         "type" : "object",
         "properties" : {
-          "isgWalletEnabled" : {
+          "gWalletEnabled" : {
             "type" : "boolean"
           },
           "passEnabled" : {
