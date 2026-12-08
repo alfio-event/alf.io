@@ -22,6 +22,8 @@ import ch.digitalfondue.jfiveparse.Node;
 import ch.digitalfondue.jfiveparse.Text;
 import org.apache.commons.lang3.StringUtils;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -36,7 +38,8 @@ import java.util.regex.Pattern;
  *     <li>block elements (paragraphs, headings, table rows, …) start a new line; paragraphs, headings and lists
  *     are separated by an empty line</li>
  *     <li>the cells of a table row are joined on the same line</li>
- *     <li>a link becomes "text (url)", or just the URL when its text is the URL or it has no text.
+ *     <li>a link becomes "text (url)", or just the URL when its text contains the URL or it has no text.
+ *     The links to an e-mail address or a phone number show the address or the number instead of the URL.
  *     The links that the caller excludes are left out, with their content</li>
  *     <li>an image becomes its alternative text</li>
  *     <li>the head, styles, scripts, comments and the hidden elements (e.g. the preview text of MJML) are skipped</li>
@@ -57,6 +60,10 @@ public final class HtmlToText {
     private static final char LINE_BREAK = '\n';
     // a line break inside preformatted text, which must survive the clean up
     private static final char PRESERVED_LINE_BREAK = '\u2028';
+    // the boundaries of a preformatted text, whose spaces must survive the clean up (private use characters)
+    private static final char PRESERVED_START = '\uE000';
+    private static final char PRESERVED_END = '\uE001';
+    private static final Pattern SPACES = Pattern.compile(" {2,}");
 
     private final Predicate<String> excludedLink;
     private final StringBuilder out = new StringBuilder();
@@ -164,15 +171,36 @@ public final class HtmlToText {
         int start = out.length();
         visitChildren(element);
         var text = normalize(out.substring(start));
-        if (href.isEmpty() || href.startsWith("#") || href.startsWith("mailto:") || href.startsWith("tel:")) {
+        var destination = destinationOf(href);
+        if (destination.isEmpty() || text.contains(destination)) {
             return;
         }
-        if (text.isEmpty() || text.equals(href)) {
+        if (text.isEmpty()) {
             out.setLength(start);
-            out.append(href);
+            out.append(destination);
         } else {
-            out.append(" (").append(href).append(')');
+            out.append(" (").append(destination).append(')');
         }
+    }
+
+    /**
+     * What the reader of the text version needs to follow a link: the URL, or the address of a "mailto:"
+     * link and the number of a "tel:" link, without their scheme. Empty for the anchors in the same page.
+     */
+    private static String destinationOf(String href) {
+        if (href.isEmpty() || href.startsWith("#")) {
+            return "";
+        }
+        var lowerCase = href.toLowerCase(Locale.ROOT);
+        if (lowerCase.startsWith("mailto:")) {
+            // the query holds the subject and body of the message, which the reader doesn't need
+            var address = StringUtils.substringBefore(href.substring("mailto:".length()), "?");
+            return URLDecoder.decode(address.replace("+", "%2B"), StandardCharsets.UTF_8);
+        }
+        if (lowerCase.startsWith("tel:")) {
+            return href.substring("tel:".length());
+        }
+        return href;
     }
 
     private void visitChildren(Node node) {
@@ -184,8 +212,10 @@ public final class HtmlToText {
     private void appendText(String text) {
         if (preformattedDepth > 0) {
             writePendingBreaks();
-            // keep the line breaks of the text: mark them so that the clean up doesn't treat them as whitespace
-            out.append(text.replace("\r\n", "\n").replace('\n', PRESERVED_LINE_BREAK));
+            // keep the spaces and line breaks of the text: mark them so that the clean up leaves them alone
+            out.append(PRESERVED_START)
+                .append(text.replace("\r\n", "\n").replace('\n', PRESERVED_LINE_BREAK))
+                .append(PRESERVED_END);
         } else if (StringUtils.isWhitespace(text)) {
             // the whitespace between two blocks must not anticipate the break that separates them
             if (pendingBreaks == 0) {
@@ -248,15 +278,34 @@ public final class HtmlToText {
         return String.join("\n", lines);
     }
 
+    /**
+     * Collapses the spaces of a line and trims it, except inside the preformatted texts
+     */
     private static String collapseSpaces(String line) {
-        var parts = line.split(String.valueOf(PRESERVED_LINE_BREAK), -1);
         var result = new StringBuilder();
-        for (int i = 0; i < parts.length; i++) {
-            if (i > 0) {
-                result.append('\n');
+        int position = 0;
+        while (position < line.length()) {
+            int start = line.indexOf(PRESERVED_START, position);
+            if (start < 0) {
+                result.append(SPACES.matcher(line.substring(position)).replaceAll(" "));
+                break;
             }
-            result.append(StringUtils.normalizeSpace(parts[i]));
+            result.append(SPACES.matcher(line.substring(position, start)).replaceAll(" "));
+            int end = line.indexOf(PRESERVED_END, start);
+            if (end < 0) {
+                end = line.length();
+            }
+            // the markers stay until the line is trimmed, so that the leading spaces of the preformatted text survive
+            result.append(line, start, Math.min(end + 1, line.length()));
+            position = end + 1;
         }
-        return result.toString().strip();
+        var trimmed = result.toString().strip()
+            .replace(String.valueOf(PRESERVED_START), "")
+            .replace(String.valueOf(PRESERVED_END), "")
+            .replace(PRESERVED_LINE_BREAK, '\n');
+        if (trimmed.isBlank()) {
+            return "";
+        }
+        return trimmed;
     }
 }

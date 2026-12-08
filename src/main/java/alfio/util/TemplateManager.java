@@ -186,12 +186,13 @@ public class TemplateManager {
 
     /**
      * Compiles the MJML source of an HTML override to an HTML Mustache template,
-     * and checks that the result can be compiled by Mustache.
+     * checks that the result contains nothing unsafe (see {@link HtmlTemplateValidator})
+     * and that it can be compiled by Mustache.
      *
      * @param mjml the MJML source
      * @param locale the language of the template, set as "lang" of the HTML document
      * @return the HTML Mustache template
-     * @throws InvalidTemplateException if the MJML or the resulting Mustache template are not valid
+     * @throws InvalidTemplateException if the MJML or the resulting Mustache template are not valid, or not safe
      */
     public String compileMjml(String mjml, Locale locale) {
         String html;
@@ -201,6 +202,10 @@ public class TemplateManager {
         } catch (RuntimeException e) {
             log.debug("invalid MJML template", e);
             throw new InvalidTemplateException("Invalid MJML: " + e.getMessage(), e);
+        }
+        var problems = HtmlTemplateValidator.validate(html);
+        if (!problems.isEmpty()) {
+            throw new InvalidTemplateException("The template contains content that is not allowed: " + String.join("; ", problems), null);
         }
         try {
             compilers.get(TemplateOutput.HTML).compile(html);

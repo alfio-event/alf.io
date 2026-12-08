@@ -43,11 +43,13 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import static alfio.test.util.IntegrationTestUtil.DESCRIPTION;
@@ -226,6 +228,27 @@ class TemplateManagerIntegrationTest extends BaseIntegrationTest {
                 assertNull(resource.mjmlClassPath());
             }
         }
+    }
+
+    @Test
+    void theDefaultMjmlSourcesPassTheChecks() throws Exception {
+        for (var resource : TemplateResource.values()) {
+            if (resource.isMultipart()) {
+                try (var in = getClass().getResourceAsStream(resource.mjmlClassPath())) {
+                    var mjml = new String(Objects.requireNonNull(in).readAllBytes(), StandardCharsets.UTF_8);
+                    assertDoesNotThrow(() -> templateManager.compileMjml(mjml, Locale.ENGLISH), resource.name());
+                }
+            }
+        }
+    }
+
+    @Test
+    void unsafeContentIsRejected() {
+        var mjml = "<mjml><mj-body><mj-raw><script>alert(1)</script></mj-raw>"
+            + "<mj-section><mj-column><mj-button href=\"javascript:alert(2)\">Click</mj-button></mj-column></mj-section></mj-body></mjml>";
+        var e = assertThrows(TemplateManager.InvalidTemplateException.class, () -> templateManager.compileMjml(mjml, Locale.ENGLISH));
+        assertTrue(e.getMessage().contains("<script>"), e.getMessage());
+        assertTrue(e.getMessage().contains("javascript:"), e.getMessage());
     }
 
     private RenderedTemplate render() {

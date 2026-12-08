@@ -122,20 +122,20 @@ export class TemplateEdit extends LitElement {
 
     private async loadLocale(scope: ResourceScope, resourceName: string, language: ContentLanguage, htmlTemplate: boolean): Promise<LocaleEdit> {
         const locale = language.locale;
-        const fileName = TemplateService.fileName(resourceName, locale);
+        let templateBodyPromise: Promise<string>;
         if (htmlTemplate) {
-            const [templateBody, override, textOverride] = await Promise.all([
-                TemplateService.mjmlBody(resourceName, locale),
-                TemplateService.loadOverride(scope, TemplateService.mjmlFileName(resourceName, locale)),
-                TemplateService.loadOverride(scope, fileName),
-            ]);
-            return newLocaleEdit(language, templateBody, override, textOverride);
+            templateBodyPromise = TemplateService.mjmlBody(resourceName, locale);
+        } else {
+            templateBodyPromise = TemplateService.templateBody(resourceName, locale);
         }
-        const [templateBody, override] = await Promise.all([
-            TemplateService.templateBody(resourceName, locale),
-            TemplateService.loadOverride(scope, fileName),
+        const [templateBody, overrides] = await Promise.all([
+            templateBodyPromise,
+            TemplateService.loadOverrides(scope, resourceName, locale),
         ]);
-        return newLocaleEdit(language, templateBody, override, null);
+        if (htmlTemplate) {
+            return newLocaleEdit(language, templateBody, overrides.html, overrides.text);
+        }
+        return newLocaleEdit(language, templateBody, overrides.text, null);
     }
 
     static readonly styles = [
@@ -433,7 +433,7 @@ export class TemplateEdit extends LitElement {
 
     /**
      * The Delete button is shown only when the override was saved at this level:
-     * an organization override inherited by an event cannot be deleted from the event
+     * an override inherited from the organization or the system cannot be deleted here
      */
     private showDelete(scope: ResourceScope, st: LocaleEdit): boolean {
         return this.savedAtThisLevel(scope, st.override);
@@ -443,10 +443,14 @@ export class TemplateEdit extends LitElement {
         if (override == null) {
             return false;
         }
+        const metadata = override.metadata;
         if (scope.type === 'event') {
-            return override.metadata.eventId === scope.eventId;
+            return metadata.eventId === scope.eventId;
         }
-        return true;
+        if (scope.type === 'organization') {
+            return metadata.organizationId === scope.organizationId && metadata.eventId == null;
+        }
+        return metadata.organizationId == null;
     }
 
     private async saveFor(data: LoadedData, st: LocaleEdit): Promise<void> {
@@ -534,6 +538,8 @@ export class TemplateEdit extends LitElement {
     }
 
     private resetFor(st: LocaleEdit): void {
+        // the error was about the content that Reset discards
+        this.error = null;
         this.updateLocale(st.locale, {current: st.original, previewMode: false, previewText: '', htmlPreview: null});
     }
 

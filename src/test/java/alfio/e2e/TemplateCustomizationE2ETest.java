@@ -58,6 +58,7 @@ class TemplateCustomizationE2ETest extends BaseE2ETest {
         var marker = "E2E-HTML-TEMPLATE-" + uniqueId();
         adminConsole.login();
         adminConsole.openTemplateEdit(slug, HTML_TEMPLATE);
+        adminConsole.verifyUnsafeHtmlTemplateIsRejected(LOCALE);
         adminConsole.editHtmlTemplateAndSave(HTML_TEMPLATE, LOCALE, marker);
         // the MJML source must survive a reload of the page
         adminConsole.openTemplateEdit(slug, HTML_TEMPLATE);

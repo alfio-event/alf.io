@@ -1,6 +1,6 @@
-import { callDelete, fetchJson, postJson, responseErrorMessage, adminFetch } from './helpers.ts';
+import { callDelete, ensureOk, fetchJson, postJson, responseErrorMessage, adminFetch } from './helpers.ts';
 import {ContentLanguage} from '../model/purchase-context.ts';
-import {HtmlTemplatePreview, ResourceScope, TemplateDescriptor, TemplateOverride, UploadedResourceMetadata} from '../model/template.ts';
+import {HtmlTemplatePreview, ResourceScope, TemplateDescriptor, TemplateOverrides} from '../model/template.ts';
 import { t } from './i18n';
 
 /**
@@ -52,35 +52,12 @@ export class TemplateService {
     }
 
     /**
-     * The name of the file the MJML source of an HTML override is saved as, e.g. "TICKET_EMAIL_en-html.mjml"
+     * The overrides of a template that are used when sending from the given scope, found by the server with
+     * the same cascade as sending: the event, then the organization, then the system
      */
-    static mjmlFileName(resourceName: string, locale: string): string {
-        return `${resourceName}_${locale}-html.mjml`;
-    }
-
-    /**
-     * The override of a template in the given scope, or null when only the default template exists.
-     * For events, the organization-level override is used as a fallback.
-     */
-    static async loadOverride(scope: ResourceScope, fileName: string): Promise<TemplateOverride | null> {
-        if (scope.type === 'event') {
-            const organizationScope: ResourceScope = {type: 'organization', organizationId: scope.organizationId};
-            const metadata = await this.metadata(this.baseUrl(scope), fileName)
-                ?? await this.metadata(this.baseUrl(organizationScope), fileName);
-            if (metadata == null) {
-                return null;
-            }
-            const content = await this.resourceText(this.baseUrl(scope), fileName)
-                ?? await this.resourceText(this.baseUrl(organizationScope), fileName);
-            return {metadata, content: content ?? ''};
-        }
-        const baseUrl = this.baseUrl(scope);
-        const metadata = await this.metadata(baseUrl, fileName);
-        if (metadata == null) {
-            return null;
-        }
-        const content = await this.resourceText(baseUrl, fileName);
-        return {metadata, content: content ?? ''};
+    static async loadOverrides(scope: ResourceScope, name: string, locale: string): Promise<TemplateOverrides> {
+        const res = await adminFetch(`/admin/api/overridable-template/${encodeURIComponent(name)}/${encodeURIComponent(locale)}/overrides${this.scopeQuery(scope)}`);
+        return ensureOk(res);
     }
 
     static save(scope: ResourceScope, fileName: string, content: string): Promise<Response> {
@@ -161,27 +138,6 @@ export class TemplateService {
         return `/admin/api/resource-event/${scope.organizationId}/${scope.eventId}`;
     }
 
-    private static async metadata(baseUrl: string, fileName: string): Promise<UploadedResourceMetadata | null> {
-        const res = await adminFetch(`${baseUrl}/${encodeURIComponent(fileName)}/metadata`);
-        if (res.status === 404) {
-            return null;
-        }
-        if (!res.ok) {
-            throw new Error(await responseErrorMessage(res, t('admin.error.unexpected-status', res.status)));
-        }
-        return res.json();
-    }
-
-    private static async resourceText(baseUrl: string, fileName: string): Promise<string | null> {
-        const res = await adminFetch(`${baseUrl}/${encodeURIComponent(fileName)}`);
-        if (res.status === 404) {
-            return null;
-        }
-        if (!res.ok) {
-            throw new Error(await responseErrorMessage(res, t('admin.error.unexpected-status', res.status)));
-        }
-        return res.text();
-    }
 }
 
 async function fetchText(url: string): Promise<string> {

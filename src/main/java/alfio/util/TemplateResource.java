@@ -398,6 +398,14 @@ public enum TemplateResource {
         return name() + "_" + locale.getLanguage() + MJML_TEMPLATE_SUFFIX;
     }
 
+    /**
+     * Whether the given resource name is one of the two files of an HTML override.
+     * They are written only together, after the template has been compiled and checked.
+     */
+    public static boolean isHtmlOverrideFile(String resourceName) {
+        return resourceName != null && (resourceName.endsWith(HTML_TEMPLATE_SUFFIX) || resourceName.endsWith(MJML_TEMPLATE_SUFFIX));
+    }
+
     public boolean overridable() {
         return overridable;
     }

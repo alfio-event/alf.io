@@ -133,6 +133,16 @@ export interface TemplateOverride {
 }
 
 /**
+ * The overrides of a template that are used when sending from a scope: they can be saved in that scope
+ * or inherited from a broader one (the organization or the system), as the metadata tells.
+ */
+export interface TemplateOverrides {
+    // the HTML override of a multipart e-mail, with its MJML source as content
+    html: TemplateOverride | null;
+    text: TemplateOverride | null;
+}
+
+/**
  * The preview of an HTML template, rendered with sample data
  */
 export interface HtmlTemplatePreview {

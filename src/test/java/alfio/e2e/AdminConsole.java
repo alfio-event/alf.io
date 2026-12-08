@@ -46,6 +46,7 @@ import static alfio.e2e.E2EUtils.*;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openqa.selenium.support.ui.ExpectedConditions.*;
 
@@ -408,6 +409,27 @@ class AdminConsole {
         LOGGER.info("saving an HTML override of {} ({}) with marker {}", template, locale, marker);
         clickWithJs(driver, findInShadowRoot(edit, panel + " sl-button[data-action='save']"));
         wait.until(_ -> findInShadowRoot(edit, "sl-tab[panel='" + locale + "'] .override-badge") != null);
+    }
+
+    /**
+     * Adds a script to the MJML source: the preview must report it and Save must stay disabled. Reset restores the source.
+     */
+    void verifyUnsafeHtmlTemplateIsRejected(String locale) {
+        var edit = wait.until(presenceOfElementLocated(By.tagName("alfio-template-edit")));
+        var panel = "sl-tab-panel[name='" + locale + "']";
+        var codeEditor = wait.until(_ -> findInShadowRoot(edit, panel + " alfio-code-editor"));
+        wait.until(_ -> editorSource(codeEditor).contains("<mj-body"));
+        ((JavascriptExecutor) driver).executeScript(
+            "arguments[0].value = arguments[0].value.replace(/<mj-body([^>]*)>/, '<mj-body$1><mj-raw><script>alert(1)</script></mj-raw>');",
+            codeEditor);
+        wait.until(_ -> editorSource(codeEditor).contains("<script>"));
+        clickWithJs(driver, findInShadowRoot(edit, panel + " sl-button[data-action='preview']"));
+        var error = wait.until(_ -> findInShadowRoot(edit, panel + " sl-alert.error-alert"));
+        wait.until(_ -> error.getText().contains("<script>"));
+        var save = findInShadowRoot(edit, panel + " sl-button[data-action='save']");
+        assertNotNull(save.getDomAttribute("disabled"), "Save must stay disabled after a failed preview");
+        clickWithJs(driver, findInShadowRoot(edit, panel + " sl-button[data-action='reset']"));
+        wait.until(_ -> !editorSource(codeEditor).contains("<script>"));
     }
 
     /**

@@ -132,20 +132,19 @@ public class UploadedResourceManager {
     }
 
     /**
-     * Deletes several resources of the same scope, in the same transaction. Names that don't exist are ignored.
+     * Deletes several resources of the same scope with a single statement, so that a concurrent save
+     * cannot leave only some of them behind. Names that don't exist are ignored.
      *
      * @param organizationId the organization, or null for the system scope
      * @param eventId the event, or null for the system and organization scopes
      */
     public void deleteResources(Integer organizationId, Integer eventId, List<String> names) {
-        for (var name : names) {
-            if (organizationId == null) {
-                deleteResource(name);
-            } else if (eventId == null) {
-                deleteResource(organizationId, name);
-            } else {
-                deleteResource(organizationId, eventId, name);
-            }
+        if (organizationId == null) {
+            uploadedResourceRepository.deleteAll(names);
+        } else if (eventId == null) {
+            uploadedResourceRepository.deleteAll(organizationId, names);
+        } else {
+            uploadedResourceRepository.deleteAll(organizationId, eventId, names);
         }
     }
 
@@ -188,6 +187,53 @@ public class UploadedResourceManager {
             log.error("error while processing image: ", e);
             return file.getAttributes();
         }
+    }
+
+    /**
+     * The metadata of the resource that {@link #findCascading(int, Integer, String)} would read:
+     * the event's, else the organization's, else the system's.
+     *
+     * @param organizationId the organization, or null to look at the system scope only
+     * @param eventId the event, or null to start from the organization
+     */
+    public Optional<UploadedResource> findCascadingMetadata(Integer organizationId, Integer eventId, String name) {
+        if (organizationId != null && eventId != null && hasResource(organizationId, eventId, name)) {
+            return Optional.of(get(organizationId, eventId, name));
+        }
+        if (organizationId != null && hasResource(organizationId, name)) {
+            return Optional.of(get(organizationId, name));
+        }
+        if (hasResource(name)) {
+            return Optional.of(get(name));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The content of a resource of exactly the given scope, with no cascading
+     *
+     * @param organizationId the organization, or null for the system scope
+     * @param eventId the event, or null for the system and organization scopes
+     */
+    public Optional<byte[]> findContent(Integer organizationId, Integer eventId, String name) {
+        var out = new ByteArrayOutputStream();
+        if (organizationId == null) {
+            if (!hasResource(name)) {
+                return Optional.empty();
+            }
+            outputResource(name, out);
+        } else if (eventId == null) {
+            if (!hasResource(organizationId, name)) {
+                return Optional.empty();
+            }
+            outputResource(organizationId, name, out);
+        } else {
+            if (!hasResource(organizationId, eventId, name)) {
+                return Optional.empty();
+            }
+            outputResource(organizationId, eventId, name, out);
+        }
+        return Optional.of(out.toByteArray());
     }
 
     public Optional<byte[]> findCascading(int organizationId, Integer eventId, String savedName) {

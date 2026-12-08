@@ -53,6 +53,23 @@ class HtmlToTextTest {
     }
 
     @Test
+    void emailAndPhoneLinksShowTheirDestination() {
+        var html = "<p><a href=\"mailto:support@example.org?subject=Help\">Contact support</a></p>"
+            + "<p><a href=\"mailto:support@example.org\">Write to support@example.org</a></p>"
+            + "<p><a href=\"tel:+41441234567\">Call us</a></p>"
+            + "<p><a href=\"tel:+41441234567\">+41441234567</a></p>"
+            + "<p><a href=\"#top\">Top</a></p>";
+        assertEquals("Contact support (support@example.org)\n\nWrite to support@example.org\n\nCall us (+41441234567)\n\n+41441234567\n\nTop",
+            HtmlToText.convert(html));
+    }
+
+    @Test
+    void linksWhoseTextContainsTheUrlAreNotRepeated() {
+        var html = "<p><a href=\"https://alf.io\">Visit https://alf.io today</a></p>";
+        assertEquals("Visit https://alf.io today", HtmlToText.convert(html));
+    }
+
+    @Test
     void excludedLinksAreLeftOutWithTheirContent() {
         var html = "<p>Ticket</p><p><a href=\"https://alf.io/wallet/1\"><img src=\"badge.png\" alt=\"Add to wallet\"></a></p><p>Bye</p>";
         assertEquals("Ticket\n\nBye", HtmlToText.convert(html, href -> href.contains("/wallet/")));
@@ -94,6 +111,12 @@ class HtmlToTextTest {
     void preformattedTextKeepsItsLineBreaks() {
         var html = "<div style=\"white-space: pre;\">Organizer\nStreet 1\n8000 Zurich</div><pre>a\nb</pre>";
         assertEquals("Organizer\nStreet 1\n8000 Zurich\n\na\nb", HtmlToText.convert(html));
+    }
+
+    @Test
+    void preformattedTextKeepsItsSpaces() {
+        var html = "<p>Seats:</p><pre>  A    B\n    C  </pre><p>Normal    text</p>";
+        assertEquals("Seats:\n\n  A    B\n    C  \n\nNormal text", HtmlToText.convert(html));
     }
 
     @Test

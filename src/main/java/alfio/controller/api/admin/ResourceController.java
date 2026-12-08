@@ -132,6 +132,52 @@ public class ResourceController {
      * compiled from it, which is used to send the e-mails. Without organizationId the override is saved for the system,
      * without eventId for the organization.
      */
+    /**
+     * An override of a template, as the editor shows it: the metadata says the scope it was saved in
+     */
+    public record TemplateOverride(UploadedResource metadata, String content) {
+    }
+
+    /**
+     * The overrides that are used when sending from the given scope, found with the same cascade
+     * (event, organization, system).
+     *
+     * @param html the HTML override of a multipart template, with its MJML source; null if there is none
+     * @param text the text override; null if there is none
+     */
+    public record TemplateOverrides(TemplateOverride html, TemplateOverride text) {
+    }
+
+    /**
+     * The overrides of a template that are used when sending from the given scope. An organizer cannot read
+     * the resources of the system scope, but they see the system overrides that apply to their e-mails here.
+     */
+    @GetMapping("/overridable-template/{name}/{locale}/overrides")
+    public TemplateOverrides getOverrides(@PathVariable TemplateResource name, @PathVariable String locale,
+                                          @RequestParam(required = false, value = "organizationId") Integer organizationId,
+                                          @RequestParam(required = false, value = "eventId") Integer eventId,
+                                          Principal principal) {
+        checkScopeAccess(organizationId, eventId, principal);
+        Locale loc = LocaleUtil.forLanguageTag(locale);
+        var text = uploadedResourceManager.findCascadingMetadata(organizationId, eventId, name.getSavedName(loc))
+            .map(metadata -> new TemplateOverride(metadata, contentOf(metadata, metadata.getName())))
+            .orElse(null);
+        TemplateOverride html = null;
+        if (name.isMultipart()) {
+            // sending reads the compiled template: its MJML source is in the same scope
+            html = uploadedResourceManager.findCascadingMetadata(organizationId, eventId, name.getSavedHtmlName(loc))
+                .map(compiled -> new TemplateOverride(compiled, contentOf(compiled, name.getSavedMjmlName(loc))))
+                .orElse(null);
+        }
+        return new TemplateOverrides(html, text);
+    }
+
+    private String contentOf(UploadedResource scope, String resourceName) {
+        return uploadedResourceManager.findContent(scope.getOrganizationId(), scope.getEventId(), resourceName)
+            .map(content -> new String(content, StandardCharsets.UTF_8))
+            .orElse("");
+    }
+
     @PostMapping("/overridable-template/{name}/{locale}/html-override")
     public void saveHtmlOverride(@PathVariable TemplateResource name, @PathVariable String locale,
                                  @RequestParam(required = false, value = "organizationId") Integer organizationId,
@@ -202,6 +248,15 @@ public class ResourceController {
         Organization organization = organizationRepository.getById(organizationId);
         Optional<TemplateResource.ImageData> image = TemplateProcessor.extractImageModel(purchaseContext, fileUploadManager);
         return new PreviewContext(purchaseContext, name.prepareSampleModel(organization, purchaseContext, image));
+    }
+
+    /**
+     * The HTML override of a template must go through the html-override endpoint, which compiles and checks it
+     */
+    private static void rejectHtmlOverrideFile(UploadBase64FileModification upload) {
+        if (TemplateResource.isHtmlOverrideFile(upload.getName())) {
+            throw new IllegalArgumentException("HTML templates must be saved from the template editor");
+        }
     }
 
     private static void requireMultipart(TemplateResource name) {
@@ -385,18 +440,21 @@ public class ResourceController {
     @PostMapping("/resource")
     public void uploadFile(@RequestBody UploadBase64FileModification upload, Principal principal) {
         checkAccess(principal);
+        rejectHtmlOverrideFile(upload);
         uploadedResourceManager.saveResource(upload).orElseThrow(IllegalArgumentException::new);
     }
 
     @PostMapping("/resource-organization/{organizationId}")
     public void uploadFile(@PathVariable int organizationId, @RequestBody UploadBase64FileModification upload, Principal principal) {
         checkAccess(organizationId, principal);
+        rejectHtmlOverrideFile(upload);
         uploadedResourceManager.saveResource(organizationId, upload).orElseThrow(IllegalArgumentException::new);
     }
 
     @PostMapping("/resource-event/{organizationId}/{eventId}")
     public void uploadFile(@PathVariable int organizationId, @PathVariable int eventId, @RequestBody UploadBase64FileModification upload, Principal principal) {
         checkAccess(organizationId, eventId, principal);
+        rejectHtmlOverrideFile(upload);
         uploadedResourceManager.saveResource(organizationId, eventId, upload).orElseThrow(IllegalArgumentException::new);
     }
 
