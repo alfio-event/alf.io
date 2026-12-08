@@ -842,6 +842,7 @@ export class EventCategories extends LitElement {
             currency: event.currency,
             eventBegin: wallClockToDateTimeLocal(event.formattedBegin),
             eventEnd: wallClockToDateTimeLocal(event.formattedEnd),
+            timeZone: event.timeZone,
             availableSeats: String(event.availableSeats ?? ''),
             languages: this.languages,
             selectedLocales: Object.keys(event.description ?? {}),
@@ -862,7 +863,7 @@ export class EventCategories extends LitElement {
             return;
         }
         const event = this.event;
-        const draft = newCategoryDraft(wallClockToDateTimeLocal(event.formattedBegin), String(event.regularPrice ?? ''), event.format as EventFormat, event.ticketCategories.length + 1, this.nextKey++);
+        const draft = newCategoryDraft(wallClockToDateTimeLocal(event.formattedBegin), String(event.regularPrice ?? ''), event.format as EventFormat, event.ticketCategories.length + 1, this.nextKey++, event.timeZone);
         draft.currency = event.currency;
         const result = await dialog.open(this.categoryDialogContext(), draft);
         if (result == null) {
@@ -939,6 +940,7 @@ export class EventCategories extends LitElement {
             metadata,
             eventBegin: wallClockToDateTimeLocal(event.formattedBegin),
             eventEnd: wallClockToDateTimeLocal(event.formattedEnd),
+            timeZone: event.timeZone,
             languages: this.languages,
             contextLanguages: event.contentLanguages ?? [],
         });

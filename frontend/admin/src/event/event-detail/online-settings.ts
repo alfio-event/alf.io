@@ -23,6 +23,7 @@ import {
     validateWith,
 } from '../../components/form-validation.ts';
 import type {MultiLanguageTextChange} from '../../components/multi-language-text.ts';
+import {IntervalZone, intervalFields} from '../../components/date-interval.ts';
 import '../../components/multi-language-text.ts';
 import '../../components/localized-markdown.ts';
 import '../../components/format-date.ts';
@@ -42,6 +43,8 @@ export interface OnlineSettingsContext {
     // datetime-local values, used as default validity of a new meeting link
     eventBegin: string;
     eventEnd: string;
+    // the time zone the dates of the event are expressed in
+    timeZone: string;
     // all the languages of the instance, and the ones of the event
     languages: ContentLanguage[];
     contextLanguages: ContentLanguage[];
@@ -85,6 +88,9 @@ export class OnlineSettingsDialog extends LitElement {
             await this.save(value);
         },
     });
+
+    // one zone selector for every meeting link: the validity is entered in the time zone of the event
+    readonly #interval = new IntervalZone(this, () => this.context?.timeZone ?? '');
 
     constructor() {
         super();
@@ -130,6 +136,10 @@ export class OnlineSettingsDialog extends LitElement {
             }
             .link-row:first-child sl-icon-button {
                 margin-top: calc(var(--sl-input-label-font-size-medium) * 1.5 + var(--sl-spacing-3x-small) + var(--sl-spacing-2x-small));
+            }
+            .zone-row {
+                max-width: 16rem;
+                margin-bottom: var(--sl-spacing-small);
             }
             .add-link {
                 justify-self: start;
@@ -204,6 +214,9 @@ export class OnlineSettingsDialog extends LitElement {
                 <section>
                     <h3>${t('admin.online-settings.meeting-links')}</h3>
                     <p class="group-help text-muted">${t('admin.online-settings.meeting-links.help')}</p>
+                    ${when(this.#interval.selectorVisible, () => html`
+                        <div class="zone-row">${this.#interval.zoneSelect()}</div>
+                    `)}
                     <div class="links">
                         ${repeat(links, (_, index) => index, (_, index) => this.renderLink(index, links.length, submitted))}
                         <sl-button class="add-link" variant="text" @click=${this.addLink}>
@@ -255,42 +268,24 @@ export class OnlineSettingsDialog extends LitElement {
                         type: 'url',
                         prefixIcon: 'link-45deg',
                     }))}
-                ${this.#form.field({name: `${path}.validFrom`, validators: validateWith(requiredValue)},
-                    (field) => validatedInput(field, submitted, {
-                        className: `link-valid-from ${labelClass}`.trim(),
-                        label: t('admin.online-settings.active-from'),
-                        type: 'datetime-local',
-                    }))}
-                ${this.#form.field({
-                    name: `${path}.validTo`,
-                    validators: {
-                        onChangeListenTo: [`${path}.validFrom`],
-                        onChange: ({value}) => this.validateValidTo(index, value),
-                        onSubmit: ({value}) => this.validateValidTo(index, value),
-                    },
-                }, (field) => validatedInput(field, submitted, {
-                    className: `link-valid-to ${labelClass}`.trim(),
-                    label: t('admin.online-settings.active-until'),
-                    type: 'datetime-local',
-                }))}
+                ${intervalFields({
+                    form: this.#form,
+                    zone: this.#interval,
+                    submitted,
+                    layout: 'bare',
+                    startName: `${path}.validFrom`,
+                    endName: `${path}.validTo`,
+                    startLabel: t('admin.online-settings.active-from'),
+                    endLabel: t('admin.online-settings.active-until'),
+                    startClassName: `link-valid-from ${labelClass}`.trim(),
+                    endClassName: `link-valid-to ${labelClass}`.trim(),
+                    endAfterStartMessage: t('admin.validation.after-start'),
+                })}
                 <sl-icon-button class="remove-link" name="trash" label=${t('admin.online-settings.remove-link', index + 1)}
                                 ?disabled=${count <= 1}
                                 @click=${() => this.removeLink(index)}></sl-icon-button>
             </div>
         `;
-    }
-
-    private validateValidTo(index: number, value: unknown): string | undefined {
-        const missing = requiredValue(value);
-        if (missing != null) {
-            return missing;
-        }
-        const validFrom = this.#form.api.state.values.callLinks[index]?.validFrom ?? '';
-        // datetime-local values compare as strings
-        if (validFrom !== '' && String(value) <= validFrom) {
-            return t('admin.validation.after-start');
-        }
-        return undefined;
     }
 
     private valuesOf(context: OnlineSettingsContext): OnlineSettingsValues {
@@ -691,6 +686,7 @@ export class EventOnlineSettings extends LitElement {
             metadata: event.metadata,
             eventBegin: wallClockToDateTimeLocal(event.formattedBegin),
             eventEnd: wallClockToDateTimeLocal(event.formattedEnd),
+            timeZone: event.timeZone,
             languages: this.languages,
             contextLanguages: event.contentLanguages ?? [],
         });

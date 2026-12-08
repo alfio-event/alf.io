@@ -2,8 +2,8 @@ import {css, html, LitElement, TemplateResult} from 'lit';
 import {customElement, query, state} from 'lit/decorators.js';
 import {repeat} from 'lit/directives/repeat.js';
 import {when} from 'lit/directives/when.js';
-import {classMap} from 'lit/directives/class-map.js';
-import type {SlDialog, SlInput, SlSelect, SlRequestCloseEvent, SlSwitch, SlTabGroup} from '@shoelace-style/shoelace';
+import {TanStackFormController} from '@tanstack/lit-form';
+import type {SlDialog, SlRequestCloseEvent, SlSelect, SlSwitch, SlTabGroup} from '@shoelace-style/shoelace';
 import {ContentLanguage, DateTimeModification, LocalizedContent} from '../../model/purchase-context.ts';
 import {EventFormat, TicketCategoryModificationPayload} from '../../model/event-modification.ts';
 import {choiceCards as choiceCardsStyles, dialog as dialogStyles, form, modernLayout, row, textColors} from '../../styles.ts';
@@ -16,6 +16,16 @@ import type {MultiLanguageTextChange} from '../../components/multi-language-text
 import '../event-detail/category-options.ts';
 import type {CategoryOptions, CategoryOptionsTarget} from '../event-detail/category-options.ts';
 import {errorMessage} from '../../service/helpers.ts';
+import {
+    BoundField,
+    FormMountController,
+    requiredValue,
+    submitValidated,
+    validatedInput,
+    validatedSelect,
+    validateWith,
+} from '../../components/form-validation.ts';
+import {browserTimeZone, IntervalZone, intervalFields, nowInZone} from '../../components/date-interval.ts';
 import { t, tHtml, formatNumber } from '../../service/i18n';
 
 /**
@@ -59,6 +69,8 @@ export interface CategoryDialogContext {
     // wall-clock (datetime-local) begin/end of the event, for the default and the validation of the on-sale period
     eventBegin: string;
     eventEnd: string;
+    // the time zone the dates of the event are expressed in
+    timeZone: string;
     availableSeats: string;
     languages: ContentLanguage[];
     // locales currently selected for the event description
@@ -103,10 +115,13 @@ export function wallClockToDateTimeLocal(value: string | null | undefined): stri
 /**
  * A new category: on sale from now until the event starts, without a limit, price = regular price
  */
-export function newCategoryDraft(eventBegin: string, regularPrice: string, format: EventFormat, ordinal: number, key: number): CategoryDraft {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const nowLocal = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+export function newCategoryDraft(eventBegin: string, regularPrice: string, format: EventFormat, ordinal: number, key: number, timeZone: string): CategoryDraft {
+    // "now" in the zone the dates of the event are stored in, not the browser's
+    let zone = timeZone;
+    if (zone === '') {
+        zone = browserTimeZone();
+    }
+    const nowLocal = nowInZone(zone);
     let ticketAccessType = '';
     if (format === 'HYBRID') {
         ticketAccessType = 'IN_PERSON';
@@ -251,6 +266,10 @@ const TICKET_ACCESS_TYPES = [
     { value: 'ONLINE', label: t('admin.event.format.online') },
 ];
 
+// the fields of each tab, to open the one with the first error after a failed submit
+const GENERAL_TAB_FIELDS = ['name', 'ticketAccessType', 'maxTickets', 'inception', 'expiration', 'price', 'code'] as const;
+const VALIDITY_TAB_FIELDS = ['ticketValidityStart', 'ticketValidityEnd', 'validCheckInFrom', 'validCheckInTo'] as const;
+
 /**
  * Dialog to add or edit a ticket category. open() resolves with the edited draft, or with null when the
  * user cancels. For an existing category, the dialog can also edit its options (second tab): they are
@@ -264,10 +283,7 @@ export class EventCategoryDialog extends LitElement {
     @query('alfio-category-options') private options?: CategoryOptions;
 
     @state() private isOpen = false;
-    @state() private draft: CategoryDraft | null = null;
     @state() private context: CategoryDialogContext | null = null;
-    // validation messages, by field
-    @state() private errors: Record<string, string> = {};
     // decided when the dialog opens, so that typing the name of a new category doesn't change it
     @state() private label = t('admin.category-dialog.new');
     @state() private optionsTarget: CategoryOptionsTarget | null = null;
@@ -282,8 +298,27 @@ export class EventCategoryDialog extends LitElement {
     @state() private badgeColorError: string | null = null;
     // discards the badge color loaded for a previous opening
     private openCount = 0;
+    // the draft being edited: key, ordinal and the other fields the form doesn't touch
+    private editedDraft: CategoryDraft | null = null;
 
     private resolve: ((result: CategoryDraft | null) => void) | null = null;
+
+    readonly #form = new TanStackFormController(this, {
+        defaultValues: newCategoryDraft('', '', 'IN_PERSON', 1, 0, ''),
+        onSubmit: async ({value}) => {
+            await this.saveDraft(value);
+        },
+    });
+
+    // the dates of the category are wall-clock values in the time zone of the event
+    readonly #saleInterval = new IntervalZone(this, () => this.context?.timeZone ?? '');
+    readonly #validityInterval = new IntervalZone(this, () => this.context?.timeZone ?? '');
+    readonly #checkInInterval = new IntervalZone(this, () => this.context?.timeZone ?? '');
+
+    constructor() {
+        super();
+        new FormMountController(this, this.#form.api);
+    }
 
     static readonly styles = [
         dialogStyles,
@@ -359,7 +394,11 @@ export class EventCategoryDialog extends LitElement {
                 description[locale] = '';
             }
         }
-        this.draft = { ...existing, description };
+        this.editedDraft = existing;
+        const values: CategoryDraft = { ...existing, description };
+        // also the default values, so that isDirty tells what the user touched in this opening
+        this.#form.api.update({ ...this.#form.api.options, defaultValues: values });
+        this.#form.api.reset(values);
         this.validityMode = 'event';
         if (hasValue(existing.ticketValidityStart) || hasValue(existing.ticketValidityEnd)) {
             this.validityMode = 'custom';
@@ -369,7 +408,6 @@ export class EventCategoryDialog extends LitElement {
             this.checkInMode = 'custom';
         }
         this.loadBadgeColor(options.configuration);
-        this.errors = {};
         this.label = t('admin.category-dialog.new');
         if (existing.name.trim() !== '') {
             this.label = t('admin.category-dialog.edit', existing.name);
@@ -383,101 +421,123 @@ export class EventCategoryDialog extends LitElement {
         return promise;
     }
 
+    private get values(): CategoryDraft {
+        return this.#form.api.state.values;
+    }
+
+    private get submitted(): boolean {
+        return this.#form.api.state.submissionAttempts > 0;
+    }
+
     protected render(): TemplateResult {
-        const draft = this.draft;
         const context = this.context;
-        if (!this.isOpen || draft == null || context == null) {
+        if (!this.isOpen || context == null) {
             return html``;
         }
+        const draft = this.values;
         const hybrid = context.format === 'HYBRID' || draft.ticketAccessType !== '';
-        const error = (field: string): string => this.errors[field] ?? '';
-        let codeHelp = t('admin.category-dialog.code.help');
-        if (error('code') !== '') {
-            codeHelp = error('code');
-        }
         return html`
             <sl-dialog class="responsive-dialog" style="--alfio-dialog-max-width: 60rem" label=${this.label}
                        @sl-request-close=${this.onRequestClose} @sl-after-hide=${this.onAfterHide}>
-                ${this.renderBody(this.renderValidity(draft, context), html`<form class="dialog-form" novalidate @submit=${this.onSubmit}>
+                ${this.renderBody(this.renderValidity(context), html`<form class="dialog-form" novalidate @submit=${this.onSubmit}>
                     ${sectionCard({ icon: 'tag', title: t('admin.category-dialog.base-information') }, html`
                         <div class="form-stack">
-                            <sl-input id="name" name="name" label=${t('admin.common.name')} required
-                                      class=${classMap({ error: error('name') !== '' })}
-                                      help-text=${error('name')}
-                                      .value=${draft.name}
-                                      @sl-input=${(e: Event) => this.updateDraft('name', (e.target as SlInput).value)}></sl-input>
-                            ${when(hybrid, () => html`
-                                <sl-select id="accessType" label=${t('admin.category-dialog.access-type')} required hoist
-                                           class=${classMap({ error: error('ticketAccessType') !== '' })}
-                                           help-text=${error('ticketAccessType')}
-                                           .value=${draft.ticketAccessType}
-                                           @sl-change=${(e: Event) => this.updateDraft('ticketAccessType', String((e.target as SlSelect).value))}>
-                                    ${repeat(TICKET_ACCESS_TYPES, (t) => t.value, (t) => html`<sl-option value=${t.value}>${t.label}</sl-option>`)}
-                                </sl-select>
+                            ${this.#form.field({ name: 'name', validators: validateWith(requiredValue) }, (field) =>
+                                validatedInput(field, this.submitted, { id: 'name', name: 'name', label: t('admin.common.name') }))}
+                            ${when(hybrid, () => this.#form.field({
+                                name: 'ticketAccessType',
+                                validators: validateWith((value) => this.validateAccessType(value)),
+                            }, (field) => validatedSelect(field, this.submitted, { id: 'accessType', label: t('admin.category-dialog.access-type') }, html`
+                                ${repeat(TICKET_ACCESS_TYPES, (type) => type.value, (type) => html`<sl-option value=${type.value}>${type.label}</sl-option>`)}
+                            `)))}
+                            ${this.#form.field({ name: 'description' }, (field) => html`
+                                <alfio-multi-language-text
+                                    label=${t('admin.common.description')}
+                                    icon="text-paragraph"
+                                    .card=${false}
+                                    max-length=${context.descriptionMaxLength}
+                                    .markdown=${true}
+                                    .multiline=${true}
+                                    .languages=${context.languages}
+                                    .contextLanguages=${this.contextLanguages()}
+                                    .value=${field.state.value ?? {}}
+                                    @change=${(e: CustomEvent<MultiLanguageTextChange>) => field.handleChange(e.detail.value)}
+                                ></alfio-multi-language-text>
                             `)}
-                            <alfio-multi-language-text
-                                label=${t('admin.common.description')}
-                                icon="text-paragraph"
-                                .card=${false}
-                                max-length=${context.descriptionMaxLength}
-                                .markdown=${true}
-                                .multiline=${true}
-                                .languages=${context.languages}
-                                .contextLanguages=${this.contextLanguages()}
-                                .value=${draft.description}
-                                @change=${(e: CustomEvent<MultiLanguageTextChange>) => this.updateDescription(e.detail.value)}
-                            ></alfio-multi-language-text>
                         </div>
                     `)}
                     ${sectionCard({ icon: 'ticket-perforated', title: t('admin.category-dialog.tickets-and-sales') }, html`
                         <div class="form-stack">
-                            <sl-select id="tokenGenerationRequested" label=${t('admin.category-dialog.visibility')} required hoist
-                                       help-text=${this.visibilityHelp(draft)}
-                                       .value=${this.visibilityValue(draft)}
-                                       @sl-change=${this.onVisibilityChange}>
-                                <sl-option value="public">${t('admin.category-dialog.visibility.public')}</sl-option>
-                                <sl-option value="hidden">${t('admin.event.status.unlisted')}</sl-option>
-                            </sl-select>
-                            <sl-switch id="bounded" ?checked=${draft.bounded} ?disabled=${draft.tokenGenerationRequested}
-                                       help-text=${this.limitHelp(draft)}
-                                       @sl-change=${this.onBoundedChange}>${t('admin.category-dialog.limit')}</sl-switch>
-                            ${when(draft.bounded, () => html`
-                                <sl-input id="maxTickets" name="maxTickets" label=${t('admin.category-dialog.max-tickets')} type="number" min="1" step="1" required
-                                          class=${classMap({ error: error('maxTickets') !== '' })}
-                                          help-text=${error('maxTickets')}
-                                          .value=${draft.maxTickets}
-                                          @sl-input=${(e: Event) => this.updateDraft('maxTickets', (e.target as SlInput).value)}></sl-input>
+                            ${this.#form.field({ name: 'tokenGenerationRequested' }, (field) => html`
+                                <sl-select id="tokenGenerationRequested" label=${t('admin.category-dialog.visibility')} required hoist
+                                           help-text=${this.visibilityHelp(field.state.value)}
+                                           .value=${this.visibilityValue(field.state.value)}
+                                           @sl-change=${(e: Event) => this.onVisibilityChange(field, e)}>
+                                    <sl-option value="public">${t('admin.category-dialog.visibility.public')}</sl-option>
+                                    <sl-option value="hidden">${t('admin.event.status.unlisted')}</sl-option>
+                                </sl-select>
                             `)}
-                            <div class="row" style="--alfio-row-cols: 2">
-                                <sl-input id="inception" label=${t('admin.category-dialog.on-sale-from')} type="datetime-local" required
-                                          class=${classMap({ error: error('inception') !== '' })}
-                                          help-text=${error('inception')}
-                                          .value=${draft.inception}
-                                          @sl-input=${(e: Event) => this.updateDraft('inception', (e.target as SlInput).value)}></sl-input>
-                                <sl-input id="expiration" label=${t('admin.category-dialog.on-sale-until')} type="datetime-local" required
-                                          class=${classMap({ error: error('expiration') !== '' })}
-                                          help-text=${error('expiration')}
-                                          .value=${draft.expiration}
-                                          @sl-input=${(e: Event) => this.updateDraft('expiration', (e.target as SlInput).value)}></sl-input>
-                            </div>
-                            ${when(!context.freeOfCharge, () => html`
-                                <sl-input id="price" name="price" label=${t('admin.category-dialog.price')} type="number" min="0" step="0.01" required
-                                          class=${classMap({ error: error('price') !== '' })}
-                                          help-text=${error('price')}
-                                          .value=${draft.price}
-                                          @sl-input=${(e: Event) => this.updateDraft('price', (e.target as SlInput).value)}>
-                                    <span slot="suffix">${context.currency}</span>
-                                </sl-input>
+                            ${this.#form.field({ name: 'bounded' }, (field) => html`
+                                <sl-switch id="bounded" ?checked=${field.state.value} ?disabled=${draft.tokenGenerationRequested}
+                                           help-text=${this.limitHelp(draft)}
+                                           @sl-change=${(e: Event) => field.handleChange((e.target as SlSwitch).checked)}>${t('admin.category-dialog.limit')}</sl-switch>
                             `)}
+                            ${when(draft.bounded, () => this.#form.field({
+                                name: 'maxTickets',
+                                validators: {
+                                    ...validateWith((value) => this.validateMaxTickets(value)),
+                                    onChangeListenTo: ['bounded'],
+                                },
+                            }, (field) => validatedInput(field, this.submitted, {
+                                id: 'maxTickets',
+                                name: 'maxTickets',
+                                label: t('admin.category-dialog.max-tickets'),
+                                type: 'number',
+                                min: '1',
+                            })))}
+                            ${intervalFields({
+                                form: this.#form,
+                                zone: this.#saleInterval,
+                                submitted: this.submitted,
+                                startName: 'inception',
+                                endName: 'expiration',
+                                startLabel: t('admin.category-dialog.on-sale-from'),
+                                endLabel: t('admin.category-dialog.on-sale-until'),
+                                startId: 'inception',
+                                endId: 'expiration',
+                                // the sale closes when the event begins: moving its start must not move its end
+                                endAfterStartMessage: t('admin.category-dialog.error.sale-order'),
+                                validateEnd: (value) => {
+                                    if (context.eventEnd !== '' && value > context.eventEnd) {
+                                        return t('admin.category-dialog.error.sale-after-event');
+                                    }
+                                    return undefined;
+                                },
+                            })}
+                            ${when(!context.freeOfCharge, () => this.#form.field({
+                                name: 'price',
+                                validators: validateWith((value) => this.validatePrice(value)),
+                            }, (field) => validatedInput(field, this.submitted, {
+                                id: 'price',
+                                name: 'price',
+                                label: t('admin.category-dialog.price'),
+                                type: 'number',
+                                min: '0',
+                                suffix: context.currency,
+                            })))}
                         </div>
                     `)}
                     ${sectionCard({ icon: 'link-45deg', title: t('admin.category-dialog.direct-link') }, html`
                         <div class="form-stack">
-                            <sl-input id="code" name="code" label=${t('admin.category-dialog.code')} placeholder=${t('admin.category-dialog.code.placeholder')}
-                                      class=${classMap({ error: error('code') !== '' })}
-                                      help-text=${codeHelp}
-                                      .value=${draft.code}
-                                      @sl-input=${(e: Event) => this.updateDraft('code', (e.target as SlInput).value)}></sl-input>
+                            ${this.#form.field({ name: 'code', validators: validateWith((value) => this.validateCode(value)) }, (field) =>
+                                validatedInput(field, this.submitted, {
+                                    id: 'code',
+                                    name: 'code',
+                                    label: t('admin.category-dialog.code'),
+                                    placeholder: t('admin.category-dialog.code.placeholder'),
+                                    optional: true,
+                                    helpText: t('admin.category-dialog.code.help'),
+                                }))}
                             ${when(draft.code.trim() !== '', () => html`
                                 <p class="text-muted access-url">${tHtml('admin.category-dialog.access-url', html`<code>${context.baseUrl}/e/${context.shortName}/c/${draft.code.trim()}</code>`)}</p>
                             `)}
@@ -528,25 +588,60 @@ export class EventCategoryDialog extends LitElement {
     /**
      * When the ticket is valid (shown on the ticket) and how attendees check in
      */
-    private renderValidity(draft: CategoryDraft, context: CategoryDialogContext): TemplateResult {
-        const error = (field: string): string => this.errors[field] ?? '';
+    private renderValidity(context: CategoryDialogContext): TemplateResult {
+        const draft = this.values;
         let validityPanel: TemplateResult | undefined;
         if (this.validityMode === 'custom') {
-            validityPanel = html`
-                <div class="row" style="--alfio-row-cols: 2">
-                    ${this.dateInput('ticketValidityStart', t('admin.category-dialog.valid-from'), draft.ticketValidityStart, error('ticketValidityStart'))}
-                    ${this.dateInput('ticketValidityEnd', t('admin.category-dialog.valid-until'), draft.ticketValidityEnd, error('ticketValidityEnd'))}
-                </div>
-            `;
+            validityPanel = intervalFields({
+                form: this.#form,
+                zone: this.#validityInterval,
+                submitted: this.submitted,
+                startName: 'ticketValidityStart',
+                endName: 'ticketValidityEnd',
+                startLabel: t('admin.category-dialog.valid-from'),
+                endLabel: t('admin.category-dialog.valid-until'),
+                startId: 'ticketValidityStart',
+                endId: 'ticketValidityEnd',
+                appliesWhen: () => this.validityMode === 'custom',
+                endAfterStartMessage: t('admin.category-dialog.error.validity-order'),
+                validateStart: (value) => {
+                    if (context.eventBegin !== '' && value < context.eventBegin) {
+                        return t('admin.category-dialog.error.validity-before-event');
+                    }
+                    return undefined;
+                },
+                validateEnd: (value) => {
+                    if (context.eventEnd !== '' && value > context.eventEnd) {
+                        return t('admin.category-dialog.error.validity-after-event');
+                    }
+                    return undefined;
+                },
+            });
         }
         let checkInPanel: TemplateResult | undefined;
         if (this.checkInMode === 'custom') {
-            checkInPanel = html`
-                <div class="row" style="--alfio-row-cols: 2">
-                    ${this.dateInput('validCheckInFrom', t('admin.category-dialog.check-in-from'), draft.validCheckInFrom, error('validCheckInFrom'))}
-                    ${this.dateInput('validCheckInTo', t('admin.category-dialog.check-in-until'), draft.validCheckInTo, error('validCheckInTo'))}
-                </div>
-            `;
+            checkInPanel = intervalFields({
+                form: this.#form,
+                zone: this.#checkInInterval,
+                submitted: this.submitted,
+                startName: 'validCheckInFrom',
+                endName: 'validCheckInTo',
+                startLabel: t('admin.category-dialog.check-in-from'),
+                endLabel: t('admin.category-dialog.check-in-until'),
+                startId: 'validCheckInFrom',
+                endId: 'validCheckInTo',
+                appliesWhen: () => this.checkInMode === 'custom',
+                endAfterStartMessage: t('admin.category-dialog.error.check-in-order'),
+                validateEnd: (value) => {
+                    if (context.eventEnd !== '' && value > context.eventEnd) {
+                        return t('admin.category-dialog.error.check-in-after-event');
+                    }
+                    if (context.eventBegin !== '' && value <= context.eventBegin) {
+                        return t('admin.category-dialog.error.check-in-before-event');
+                    }
+                    return undefined;
+                },
+            });
         }
         return html`
             <div class="dialog-form">
@@ -573,28 +668,17 @@ export class EventCategoryDialog extends LitElement {
                             className: 'check-in-choice',
                             panel: checkInPanel,
                         }, mode => this.onCheckInModeChange(mode))}
-                        ${when(this.isMultiDay(context), () => choiceCards({
+                        ${when(this.isMultiDay(context), () => this.#form.field({ name: 'ticketCheckInStrategy' }, (field) => choiceCards({
                             name: 'check-in-strategy',
                             label: t('admin.category-dialog.check-in.how-often'),
-                            value: draft.ticketCheckInStrategy,
+                            value: field.state.value,
                             options: CHECK_IN_STRATEGY_CHOICES,
                             className: 'check-in-strategy-choice',
-                        }, strategy => this.updateDraft('ticketCheckInStrategy', strategy)))}
+                        }, strategy => field.handleChange(strategy))))}
                         ${this.renderBadgeColor(draft)}
                     </div>
                 `)}
             </div>
-        `;
-    }
-
-    private dateInput(field: 'ticketValidityStart' | 'ticketValidityEnd' | 'validCheckInFrom' | 'validCheckInTo',
-                      label: string, value: string, error: string): TemplateResult {
-        return html`
-            <sl-input id=${field} label=${label} type="datetime-local" required
-                      class=${classMap({ error: error !== '' })}
-                      help-text=${error}
-                      .value=${value}
-                      @sl-input=${(e: Event) => this.updateDraft(field, (e.target as SlInput).value)}></sl-input>
         `;
     }
 
@@ -608,19 +692,21 @@ export class EventCategoryDialog extends LitElement {
         }
         const selected = findBadgeColor(draft.badgeColor);
         return html`
-            <sl-select id="badgeColor" label=${t('admin.category-dialog.badge-color')} placeholder=${t('admin.category-dialog.badge-color.none')} hoist
-                       help-text=${help}
-                       ?disabled=${this.badgeColorLoading || this.badgeColorError != null}
-                       .value=${draft.badgeColor}
-                       @sl-change=${(e: Event) => this.updateDraft('badgeColor', String((e.target as SlSelect).value))}>
-                ${when(selected != null, () => badgeSwatch(selected!, 'prefix'))}
-                ${repeat(BADGE_COLORS, c => c.value, c => html`
-                    <sl-option value=${c.value}>
-                        ${badgeSwatch(c, 'prefix')}
-                        ${c.label}
-                    </sl-option>
-                `)}
-            </sl-select>
+            ${this.#form.field({ name: 'badgeColor' }, (field) => html`
+                <sl-select id="badgeColor" label=${t('admin.category-dialog.badge-color')} placeholder=${t('admin.category-dialog.badge-color.none')} hoist
+                           help-text=${help}
+                           ?disabled=${this.badgeColorLoading || this.badgeColorError != null}
+                           .value=${field.state.value}
+                           @sl-change=${(e: Event) => field.handleChange(String((e.target as SlSelect).value))}>
+                    ${when(selected != null, () => badgeSwatch(selected!, 'prefix'))}
+                    ${repeat(BADGE_COLORS, c => c.value, c => html`
+                        <sl-option value=${c.value}>
+                            ${badgeSwatch(c, 'prefix')}
+                            ${c.label}
+                        </sl-option>
+                    `)}
+                </sl-select>
+            `)}
         `;
     }
 
@@ -648,10 +734,10 @@ export class EventCategoryDialog extends LitElement {
         this.badgeColorLoading = true;
         ConfigurationService.loadBadgeColor(configuration.eventName, configuration.categoryId)
             .then(color => {
-                if (openCount !== this.openCount || this.draft == null) {
+                if (openCount !== this.openCount || !this.isOpen) {
                     return;
                 }
-                this.draft = { ...this.draft, badgeColor: color };
+                this.#form.api.setFieldValue('badgeColor', color);
             })
             .catch(error => {
                 if (openCount === this.openCount) {
@@ -667,99 +753,107 @@ export class EventCategoryDialog extends LitElement {
 
     private onValidityModeChange(mode: ValidityMode): void {
         this.validityMode = mode;
-        const draft = this.draft;
         const context = this.context;
-        if (mode !== 'custom' || draft == null || context == null) {
+        if (mode !== 'custom' || context == null) {
             return;
         }
         // start from the dates of the event, so that only the different one needs to be changed
-        let ticketValidityStart = draft.ticketValidityStart;
-        if (!hasValue(ticketValidityStart)) {
-            ticketValidityStart = context.eventBegin;
+        if (!hasValue(this.values.ticketValidityStart)) {
+            this.#form.api.setFieldValue('ticketValidityStart', context.eventBegin);
         }
-        let ticketValidityEnd = draft.ticketValidityEnd;
-        if (!hasValue(ticketValidityEnd)) {
-            ticketValidityEnd = context.eventEnd;
+        if (!hasValue(this.values.ticketValidityEnd)) {
+            this.#form.api.setFieldValue('ticketValidityEnd', context.eventEnd);
         }
-        this.draft = { ...draft, ticketValidityStart, ticketValidityEnd };
     }
 
     private onCheckInModeChange(mode: CheckInMode): void {
         this.checkInMode = mode;
-        const draft = this.draft;
         const context = this.context;
-        if (mode !== 'custom' || draft == null || context == null) {
+        if (mode !== 'custom' || context == null) {
             return;
         }
         // start from the validity of the ticket
         let defaultFrom = context.eventBegin;
         let defaultTo = context.eventEnd;
         if (this.validityMode === 'custom') {
-            defaultFrom = draft.ticketValidityStart;
-            defaultTo = draft.ticketValidityEnd;
+            defaultFrom = this.values.ticketValidityStart;
+            defaultTo = this.values.ticketValidityEnd;
         }
-        let validCheckInFrom = draft.validCheckInFrom;
-        if (!hasValue(validCheckInFrom)) {
-            validCheckInFrom = defaultFrom;
+        if (!hasValue(this.values.validCheckInFrom)) {
+            this.#form.api.setFieldValue('validCheckInFrom', defaultFrom);
         }
-        let validCheckInTo = draft.validCheckInTo;
-        if (!hasValue(validCheckInTo)) {
-            validCheckInTo = defaultTo;
+        if (!hasValue(this.values.validCheckInTo)) {
+            this.#form.api.setFieldValue('validCheckInTo', defaultTo);
         }
-        this.draft = { ...draft, validCheckInFrom, validCheckInTo };
     }
 
-    /**
-     * Errors of the ticket validity tab
-     */
-    private validateValidity(draft: CategoryDraft, context: CategoryDialogContext): Record<string, string> {
-        const errors: Record<string, string> = {};
-        const begin = context.eventBegin;
-        const end = context.eventEnd;
-        if (this.validityMode === 'custom') {
-            const from = draft.ticketValidityStart;
-            const to = draft.ticketValidityEnd;
-            if (!hasValue(from)) {
-                errors.ticketValidityStart = t('admin.validation.required');
-            } else if (begin !== '' && from < begin) {
-                errors.ticketValidityStart = t('admin.category-dialog.error.validity-before-event');
-            }
-            if (!hasValue(to)) {
-                errors.ticketValidityEnd = t('admin.validation.required');
-            } else if (end !== '' && to > end) {
-                errors.ticketValidityEnd = t('admin.category-dialog.error.validity-after-event');
-            } else if (hasValue(from) && to <= from) {
-                errors.ticketValidityEnd = t('admin.category-dialog.error.validity-order');
-            }
+    // ---------- validators ----------
+
+    private validateAccessType(value: unknown): string | undefined {
+        const context = this.context;
+        if (context == null) {
+            return undefined;
         }
-        if (this.checkInMode === 'custom') {
-            const from = draft.validCheckInFrom;
-            const to = draft.validCheckInTo;
-            if (!hasValue(from)) {
-                errors.validCheckInFrom = t('admin.validation.required');
-            }
-            if (!hasValue(to)) {
-                errors.validCheckInTo = t('admin.validation.required');
-            } else if (end !== '' && to > end) {
-                errors.validCheckInTo = t('admin.category-dialog.error.check-in-after-event');
-            } else if (begin !== '' && to <= begin) {
-                errors.validCheckInTo = t('admin.category-dialog.error.check-in-before-event');
-            } else if (hasValue(from) && to <= from) {
-                errors.validCheckInTo = t('admin.category-dialog.error.check-in-order');
-            }
+        const accessType = String(value ?? '');
+        if (context.format !== 'HYBRID' && accessType !== '' && accessType !== context.format) {
+            return t('admin.category-dialog.error.access-type-format');
         }
-        return errors;
+        if (context.format === 'HYBRID' && accessType === '') {
+            return t('admin.validation.select-option');
+        }
+        return undefined;
     }
 
-    private visibilityValue(draft: CategoryDraft): string {
-        if (draft.tokenGenerationRequested) {
+    private validateMaxTickets(value: unknown): string | undefined {
+        const context = this.context;
+        if (context == null || !this.values.bounded) {
+            return undefined;
+        }
+        const text = String(value ?? '').trim();
+        const maxTickets = Number.parseInt(text, 10);
+        if (text === '' || Number.isNaN(maxTickets) || maxTickets < 1) {
+            return t('admin.category-dialog.error.max-tickets');
+        }
+        const seats = Number.parseInt(context.availableSeats, 10);
+        const others = context.categories
+            .filter((c) => c.key !== this.values.key && c.bounded)
+            .reduce((sum, c) => sum + (Number.parseInt(c.maxTickets, 10) || 0), 0);
+        if (!Number.isNaN(seats) && others + maxTickets > seats) {
+            return t('admin.event-form.categories.too-many-seats', formatNumber(seats));
+        }
+        return undefined;
+    }
+
+    private validatePrice(value: unknown): string | undefined {
+        const context = this.context;
+        if (context == null || context.freeOfCharge) {
+            return undefined;
+        }
+        const text = String(value ?? '').trim();
+        const price = Number(text);
+        if (text === '' || Number.isNaN(price) || price < 0) {
+            return t('admin.category-dialog.error.price');
+        }
+        return undefined;
+    }
+
+    private validateCode(value: unknown): string | undefined {
+        const code = String(value ?? '').trim();
+        if (code !== '' && !CODE_PATTERN.test(code)) {
+            return t('admin.category-dialog.error.code');
+        }
+        return undefined;
+    }
+
+    private visibilityValue(tokenGenerationRequested: boolean): string {
+        if (tokenGenerationRequested) {
             return 'hidden';
         }
         return 'public';
     }
 
-    private visibilityHelp(draft: CategoryDraft): string {
-        if (draft.tokenGenerationRequested) {
+    private visibilityHelp(tokenGenerationRequested: boolean): string {
+        if (tokenGenerationRequested) {
             return t('admin.category-dialog.visibility.hidden.help');
         }
         return t('admin.category-dialog.visibility.public.help');
@@ -770,27 +864,6 @@ export class EventCategoryDialog extends LitElement {
             return t('admin.category-dialog.limit.unlisted-help');
         }
         return t('admin.category-dialog.limit.help');
-    }
-
-    private updateDraft<K extends keyof CategoryDraft>(key: K, value: CategoryDraft[K]): void {
-        if (this.draft == null) {
-            return;
-        }
-        this.draft = {
-            ...this.draft,
-            [key]: value,
-            inheritedFields: this.draft.inheritedFields?.filter(field => field !== key),
-        };
-        const errors = { ...this.errors };
-        delete errors[key];
-        this.errors = errors;
-    }
-
-    private updateDescription(value: LocalizedContent): void {
-        if (this.draft == null) {
-            return;
-        }
-        this.draft = { ...this.draft, description: value };
     }
 
     /**
@@ -805,83 +878,50 @@ export class EventCategoryDialog extends LitElement {
         return context.languages.filter((l) => context.selectedLocales.includes(l.locale));
     }
 
-    private onVisibilityChange = (e: Event): void => {
+    private onVisibilityChange(field: BoundField<boolean>, e: Event): void {
         const hidden = (e.target as SlSelect).value === 'hidden';
-        if (this.draft == null) {
-            return;
-        }
+        field.handleChange(hidden);
         // an unlisted category always has a limit: each ticket gets its own invitation code
-        let bounded = this.draft.bounded;
         if (hidden) {
-            bounded = true;
+            this.#form.api.setFieldValue('bounded', true);
         }
-        this.draft = { ...this.draft, tokenGenerationRequested: hidden, bounded };
-    };
-
-    private onBoundedChange = (e: Event): void => {
-        this.updateDraft('bounded', (e.target as SlSwitch).checked);
-    };
+    }
 
     private onSubmit = async (e: Event): Promise<void> => {
         e.preventDefault();
-        const draft = this.draft;
-        const context = this.context;
-        if (draft == null || context == null || this.saving) {
+        if (this.context == null || this.saving) {
             return;
         }
-        const errors: Record<string, string> = {};
-        if (draft.name.trim() === '') {
-            errors.name = t('admin.validation.required');
+        if (!await submitValidated(this.#form.api)) {
+            this.showTabWithErrors();
         }
-        if (context.format !== 'HYBRID' && draft.ticketAccessType !== '' && draft.ticketAccessType !== context.format) {
-            errors.ticketAccessType = t('admin.category-dialog.error.access-type-format');
-        }
-        if (context.format === 'HYBRID' && draft.ticketAccessType === '') {
-            errors.ticketAccessType = t('admin.validation.select-option');
-        }
-        if (draft.bounded) {
-            const maxTickets = Number.parseInt(draft.maxTickets, 10);
-            if (draft.maxTickets.trim() === '' || Number.isNaN(maxTickets) || maxTickets < 1) {
-                errors.maxTickets = t('admin.category-dialog.error.max-tickets');
-            } else {
-                const seats = Number.parseInt(context.availableSeats, 10);
-                const others = context.categories
-                    .filter((c) => c.key !== draft.key && c.bounded)
-                    .reduce((sum, c) => sum + (Number.parseInt(c.maxTickets, 10) || 0), 0);
-                if (!Number.isNaN(seats) && others + maxTickets > seats) {
-                    errors.maxTickets = t('admin.event-form.categories.too-many-seats', formatNumber(seats));
-                }
-            }
-        }
-        if (draft.inception.trim() === '') {
-            errors.inception = t('admin.validation.required');
-        }
-        if (draft.expiration.trim() === '') {
-            errors.expiration = t('admin.validation.required');
-        }
-        if (errors.inception == null && errors.expiration == null && draft.inception >= draft.expiration) {
-            errors.expiration = t('admin.category-dialog.error.sale-order');
-        }
-        if (errors.expiration == null && context.eventEnd !== '' && draft.expiration > context.eventEnd) {
-            errors.expiration = t('admin.category-dialog.error.sale-after-event');
-        }
-        if (!context.freeOfCharge) {
-            const price = Number(draft.price);
-            if (draft.price.trim() === '' || Number.isNaN(price) || price < 0) {
-                errors.price = t('admin.category-dialog.error.price');
-            }
-        }
-        if (draft.code.trim() !== '' && !CODE_PATTERN.test(draft.code.trim())) {
-            errors.code = t('admin.category-dialog.error.code');
-        }
-        const validityErrors = this.validateValidity(draft, context);
-        this.errors = { ...errors, ...validityErrors };
-        if (Object.keys(errors).length > 0) {
+    };
+
+    /**
+     * After a failed submit, opens the tab holding the first invalid field
+     */
+    private showTabWithErrors(): void {
+        const hasError = (names: readonly string[]): boolean => names.some((name) => {
+            const meta = this.#form.api.getFieldMeta(name as 'name');
+            return (meta?.errors ?? []).some((error) => error != null && error !== '');
+        });
+        if (hasError(GENERAL_TAB_FIELDS)) {
             this.tabGroup?.show('general');
             return;
         }
-        if (Object.keys(validityErrors).length > 0) {
+        if (hasError(VALIDITY_TAB_FIELDS)) {
             this.tabGroup?.show('validity');
+        }
+    }
+
+    /**
+     * Called by the form once all the fields are valid: saves the options tab (existing category),
+     * then resolves open() with the edited draft
+     */
+    private async saveDraft(values: CategoryDraft): Promise<void> {
+        const context = this.context;
+        const existing = this.editedDraft;
+        if (context == null || existing == null) {
             return;
         }
         const options = this.options;
@@ -901,7 +941,13 @@ export class EventCategoryDialog extends LitElement {
                 this.saving = false;
             }
         }
-        const saved = { ...draft, currency: context.currency };
+        const saved: CategoryDraft = { ...existing, ...values, currency: context.currency };
+        // only the defaults the user did not touch keep following the event
+        const dirty = (name: 'expiration' | 'price' | 'ticketAccessType'): boolean =>
+            this.#form.api.getFieldMeta(name)?.isDirty === true;
+        if (existing.inheritedFields != null) {
+            saved.inheritedFields = existing.inheritedFields.filter((inherited) => !dirty(inherited));
+        }
         // the dates of the event apply
         if (this.validityMode === 'event') {
             saved.ticketValidityStart = '';
@@ -912,7 +958,7 @@ export class EventCategoryDialog extends LitElement {
             saved.validCheckInTo = '';
         }
         this.closeWith(saved);
-    };
+    }
 
     private onRequestClose = (e: SlRequestCloseEvent): void => {
         // the dialog closes only from X and Cancel, so a stray click doesn't discard the input
@@ -926,11 +972,10 @@ export class EventCategoryDialog extends LitElement {
             return;
         }
         this.isOpen = false;
-        this.draft = null;
         this.context = null;
         this.optionsTarget = null;
         this.saveError = null;
-        this.errors = {};
+        this.editedDraft = null;
         const resolve = this.resolve;
         this.resolve = null;
         // still pending: the dialog was closed without saving

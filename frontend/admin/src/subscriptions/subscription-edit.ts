@@ -48,6 +48,7 @@ import {
     validatedSelect,
     validateWith,
 } from '../components/form-validation.ts';
+import {IntervalZone, intervalFields} from '../components/date-interval.ts';
 import {badges, base, choiceCards as choiceCardsStyles, creationLayout, detailList, form, modernLayout, row, textColors} from '../styles.ts';
 import '../components/purchase-context-image.ts';
 import type {ImageChangeDetail} from '../components/purchase-context-image.ts';
@@ -188,6 +189,10 @@ export class SubscriptionEdit extends LitElement {
             await this.save(value);
         },
     });
+
+    // the dates are entered in the time zone of the subscription, chosen in the same form
+    readonly #saleInterval = new IntervalZone(this, () => this.#form.api.state.values.timeZone);
+    readonly #validityInterval = new IntervalZone(this, () => this.#form.api.state.values.timeZone);
 
     private readonly loadDataTask = new Task(this, {
         task: async ([organizationId, subscriptionId]): Promise<LoadedData | null> => {
@@ -449,22 +454,30 @@ export class SubscriptionEdit extends LitElement {
                         },
                     }, (field) => this.textInput(field, {id: 'vat', label: t('admin.subscription-form.vat'), type: 'number', suffix: '%'}))}
                 </div>
-                <div class="row" style="--alfio-row-cols: 1">
+                <div class="row" style="--alfio-row-cols: 2">
                     ${this.#form.field({name: 'vatStatus', validators: validateWith(requiredValue)}, (field) =>
                         validatedSelect(field, submitted, {id: 'vatStatus', label: t('admin.additional-item.tax-policy'), placeholder: t('admin.subscription-form.vat-status.placeholder')}, html`
                             ${repeat(VAT_STATUSES, (s) => s.value, (s) => html`<sl-option value=${s.value}>${s.label}</sl-option>`)}
                         `))}
-                </div>
-                <div class="row" style="--alfio-row-cols: 3">
-                    ${this.#form.field({name: 'onSaleFrom', validators: validateWith(requiredValue)},
-                        (field) => this.textInput(field, {id: 'onSaleFrom', label: t('admin.category-dialog.on-sale-from'), type: 'datetime-local'}))}
-                    ${this.#form.field({name: 'onSaleTo'},
-                        (field) => this.textInput(field, {id: 'onSaleTo', label: t('admin.subscription-form.on-sale-to'), type: 'datetime-local', optional: true}))}
+                    <!-- the time zone comes before the dates, because it gives them their meaning -->
                     ${this.#form.field({name: 'timeZone', validators: validateWith(requiredValue)}, (field) =>
                         validatedSelect(field, submitted, {id: 'timeZone', label: t('admin.event-detail.time-zone'), placeholder: t('admin.event-form.time-zone.placeholder')}, html`
                             ${repeat(data.timeZones, (tz) => tz, (tz) => html`<sl-option value=${tz}>${tz}</sl-option>`)}
                         `))}
                 </div>
+                ${intervalFields({
+                    form: this.#form,
+                    zone: this.#saleInterval,
+                    submitted,
+                    startName: 'onSaleFrom',
+                    endName: 'onSaleTo',
+                    startLabel: t('admin.category-dialog.on-sale-from'),
+                    endLabel: t('admin.subscription-form.on-sale-to'),
+                    startId: 'onSaleFrom',
+                    endId: 'onSaleTo',
+                    // "on sale until" can stay empty: the subscription remains on sale
+                    optionalEnd: true,
+                })}
                 <div class="row" style="--alfio-row-cols: 1">
                     ${this.#form.field({name: 'maxAvailable', validators: validateWith(optionalNumber)},
                         (field) => this.textInput(field, {
@@ -575,16 +588,20 @@ export class SubscriptionEdit extends LitElement {
                         `))}
                     </div>
                 `)}
-                ${when(preset === 'custom', () => html`
-                    <div class="row" style="--alfio-row-cols: 2">
-                        ${this.#form.field({
-                            name: 'validityFrom',
-                            validators: validateWith((value) => this.validateForPreset('custom', requiredValue, value)),
-                        }, (field) => this.textInput(field, {id: 'validityFrom', label: t('admin.subscription-form.validity-from'), type: 'datetime-local'}))}
-                        ${this.#form.field({name: 'validityTo'},
-                            (field) => this.textInput(field, {id: 'validityTo', label: t('admin.subscription-form.validity-to'), type: 'datetime-local', optional: true}))}
-                    </div>
-                `)}
+                ${when(preset === 'custom', () => intervalFields({
+                    form: this.#form,
+                    zone: this.#validityInterval,
+                    submitted,
+                    startName: 'validityFrom',
+                    endName: 'validityTo',
+                    startLabel: t('admin.subscription-form.validity-from'),
+                    endLabel: t('admin.subscription-form.validity-to'),
+                    startId: 'validityFrom',
+                    endId: 'validityTo',
+                    // "valid until" can stay empty: the subscription does not expire
+                    optionalEnd: true,
+                    appliesWhen: () => this.#form.api.state.values.preset === 'custom',
+                }))}
                 ${this.#form.field({name: 'usageType', validators: validateWith(requiredValue)}, (field) =>
                     validatedSelect(field, submitted, {id: 'usageType', label: t('admin.subscription-form.usage'), placeholder: t('admin.subscription-form.usage.placeholder')}, html`
                         ${repeat(USAGE_TYPES, (u) => u.value, (u) => html`<sl-option value=${u.value}>${u.label}</sl-option>`)}

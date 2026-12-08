@@ -49,6 +49,7 @@ import {
     validateWith,
     ValidatedFieldMeta,
 } from '../../components/form-validation.ts';
+import {IntervalZone, intervalFields, shiftWallClock} from '../../components/date-interval.ts';
 import {badges, base, choiceCards as choiceCardsStyles, creationLayout, form, modernLayout, row, textColors} from '../../styles.ts';
 import '../../components/purchase-context-image.ts';
 import type {ImageChangeDetail} from '../../components/purchase-context-image.ts';
@@ -332,6 +333,9 @@ export class EventCreate extends LitElement {
             await this.save(value);
         },
     });
+
+    // the dates of the event are entered as wall-clock values in the event time zone
+    readonly #interval = new IntervalZone(this, () => this.values.timeZone);
 
     private readonly loadDataTask = new Task(this, {
         task: async (): Promise<LoadedData> => {
@@ -708,17 +712,21 @@ export class EventCreate extends LitElement {
                         </sl-select>
                     `;
                 })}
-                <div class="row" style="--alfio-row-cols: 2">
-                    ${this.#form.field({ name: 'begin', validators: validateWith(requiredValue) }, (field) =>
-                        this.textInput(field, { id: 'begin', label: t('admin.event-form.begin'), type: 'datetime-local' }))}
-                    ${this.#form.field({
-                        name: 'end',
-                        validators: {
-                            ...validateWith((value) => this.validateEnd(value)),
-                            onChangeListenTo: ['begin'],
-                        },
-                    }, (field) => this.textInput(field, { id: 'end', label: t('admin.event-detail.end'), type: 'datetime-local' }))}
-                </div>
+                ${intervalFields({
+                    form: this.#form,
+                    zone: this.#interval,
+                    submitted: this.#form.api.state.submissionAttempts > 0,
+                    startName: 'begin',
+                    endName: 'end',
+                    startLabel: t('admin.event-form.begin'),
+                    endLabel: t('admin.event-detail.end'),
+                    startId: 'begin',
+                    endId: 'end',
+                    // a new event starts in the future; the dates of an existing one stay editable
+                    futureOnly: this.eventName === '',
+                    // a plausible end, proposed as soon as the begin is chosen
+                    defaultEnd: (begin) => shiftWallClock(begin, 2 * 60 * 60 * 1000),
+                })}
             </div>
         `);
     }
@@ -1203,17 +1211,6 @@ export class EventCreate extends LitElement {
         return minLength(value, 10);
     }
 
-    private validateEnd(value: unknown): string | undefined {
-        const missing = requiredValue(value);
-        if (missing != null) {
-            return missing;
-        }
-        if (this.values.begin !== '' && String(value) <= this.values.begin) {
-            return t('admin.validation.end-after-begin');
-        }
-        return undefined;
-    }
-
     private validateCategories(value: unknown): string | undefined {
         if (this.editingEvent != null) {
             // the categories of an existing event are edited on the event detail page
@@ -1503,6 +1500,7 @@ export class EventCreate extends LitElement {
             currency: values.currency,
             eventBegin: values.begin,
             eventEnd: values.end,
+            timeZone: values.timeZone,
             availableSeats: values.availableSeats,
             languages: this.loadDataTask.value?.languages ?? [],
             selectedLocales: Object.keys(values.description),
@@ -1519,7 +1517,7 @@ export class EventCreate extends LitElement {
         if (dialog == null) {
             return;
         }
-        const draft = newCategoryDraft(values.begin, values.regularPrice, values.format, values.categories.length + 1, this.nextCategoryKey++);
+        const draft = newCategoryDraft(values.begin, values.regularPrice, values.format, values.categories.length + 1, this.nextCategoryKey++, values.timeZone);
         draft.currency = values.currency;
         const result = await dialog.open(this.categoryDialogContext(), draft);
         if (result == null) {
@@ -1578,6 +1576,7 @@ export class EventCreate extends LitElement {
             preselectShortName: preselect,
             currentBegin: this.values.begin,
             currentEnd: this.values.end,
+            timeZone: this.values.timeZone,
         });
         if (selection == null) {
             return;
@@ -1597,7 +1596,7 @@ export class EventCreate extends LitElement {
                 if (local === '') {
                     return '';
                 }
-                return shiftDateTimeLocal(local, delta);
+                return shiftWallClock(local, delta);
             };
             const isAllOrdinalZero = event.ticketCategories.every((tc) => tc.ordinal === 0 || tc.ordinal == null);
             const categories: CategoryDraft[] = event.ticketCategories.map((tc, idx) => {
@@ -1707,7 +1706,7 @@ export class EventCreate extends LitElement {
             return null;
         }
         const local = `${value.date}T${(value.time ?? '00:00').substring(0, 5)}`;
-        const shifted = shiftDateTimeLocal(local, delta);
+        const shifted = shiftWallClock(local, delta);
         return {
             date: shifted.substring(0, 10),
             time: shifted.substring(11, 16),
@@ -2354,12 +2353,6 @@ export class EventCreate extends LitElement {
             );
         }
     }
-}
-
-function shiftDateTimeLocal(local: string, deltaMs: number): string {
-    const shifted = new Date(Date.parse(`${local}:00Z`) + deltaMs);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}T${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`;
 }
 
 declare global {

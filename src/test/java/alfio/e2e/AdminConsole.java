@@ -29,6 +29,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.EnumSet;
 import java.math.BigDecimal;
@@ -2893,6 +2896,73 @@ class AdminConsole {
             selectShoelaceOptionByValue(organizationSelect, firstOrganization.getDomProperty("value"));
         }
 
+    }
+
+    /**
+     * The date interval of the creation form (components/date-interval.ts): the end is proposed two hours
+     * after the begin but never changed once set, the "Times in" selector appears only when the browser
+     * zone differs from the event's and converts the displayed values without moving the instant, and an
+     * end before the begin is rejected.
+     */
+    void verifyEventIntervalBehavior() {
+        driver.navigate().to(serverBaseUrl + "/admin/events/new");
+        wait.until(presenceOfElementLocated(By.tagName("alfio-event-create")));
+        // start from a clean form: another test may have left a draft in the session storage
+        ((JavascriptExecutor) driver).executeScript("window.sessionStorage.removeItem('new_event');");
+        driver.navigate().refresh();
+        var page = wait.until(presenceOfElementLocated(By.tagName("alfio-event-create")));
+        selectEventOrganizer(page);
+        var js = (JavascriptExecutor) driver;
+        var browserZone = String.valueOf(js.executeScript("return Intl.DateTimeFormat().resolvedOptions().timeZone;"));
+        Supplier<Object> zoneSelector = () -> js.executeScript(
+            "return arguments[0].shadowRoot.querySelector('sl-select.interval-zone');", page);
+        // while the event is in the browser's own zone there is no doubt to resolve: no selector
+        selectShoelaceOptionByValue(wait.until(_ -> findInShadowRoot(page, "sl-select#timeZone")), browserZone);
+        wait.withMessage("the zone selector must be hidden while the event is in the browser's zone")
+            .until(_ -> zoneSelector.get() == null);
+        // in another zone the selector appears
+        String eventZone;
+        if ("Europe/Zurich".equals(browserZone)) {
+            eventZone = "Europe/Lisbon";
+        } else {
+            eventZone = "Europe/Zurich";
+        }
+        selectShoelaceOptionByValue(findInShadowRoot(page, "sl-select#timeZone"), eventZone);
+        wait.withMessage("the zone selector must appear when the browser zone differs from the event's")
+            .until(_ -> zoneSelector.get() != null);
+        var begin = LocalDate.now().plusDays(10).atTime(10, 0);
+        var beginControl = findInShadowRoot(page, "sl-input#begin");
+        var endControl = findInShadowRoot(page, "sl-input#end");
+        Supplier<String> beginValue = () -> String.valueOf(beginControl.getDomProperty("value"));
+        Supplier<String> endValue = () -> String.valueOf(endControl.getDomProperty("value"));
+        setDateTimeLocal(beginControl, begin.toString());
+        // the end is proposed two hours after the begin
+        wait.withMessage(() -> "end was not proposed, value: " + endValue.get())
+            .until(_ -> begin.plusHours(2).toString().equals(endValue.get()));
+        // moving the begin never touches an end the user already has: it stays where it was
+        var movedBegin = begin.plusDays(1);
+        setDateTimeLocal(beginControl, movedBegin.toString());
+        wait.withMessage(() -> "begin was not updated, value: " + beginValue.get())
+            .until(_ -> movedBegin.toString().equals(beginValue.get()));
+        assertEquals(begin.plusHours(2).toString(), endValue.get());
+        // entering the dates in UTC converts what is displayed, not the instant
+        // (by label: when the browser is in UTC, the UTC entry is the browser's own)
+        selectShoelaceOption(findInShadowRoot(page, "sl-select.interval-zone"), "UTC");
+        var beginInUtc = movedBegin.atZone(ZoneId.of(eventZone)).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+        wait.withMessage(() -> "begin was not converted to UTC, value: " + beginValue.get())
+            .until(_ -> beginInUtc.toString().equals(beginValue.get()));
+        // back to the zone of the event: the original wall-clock values return
+        selectShoelaceOption(findInShadowRoot(page, "sl-select.interval-zone"), eventZone);
+        wait.withMessage(() -> "begin did not return to the event time zone, value: " + beginValue.get())
+            .until(_ -> movedBegin.toString().equals(beginValue.get()));
+        // an end before the begin is rejected once the field is left
+        setDateTimeLocal(endControl, begin.toString());
+        ((JavascriptExecutor) driver).executeScript(
+            "arguments[0].dispatchEvent(new CustomEvent('sl-blur', { bubbles: true, composed: true }));", endControl);
+        wait.withMessage(() -> "no error for an end before the begin, help-text: " + endControl.getDomAttribute("help-text"))
+            .until(_ -> "The end must be after the begin".equals(endControl.getDomAttribute("help-text")));
+        // leave a clean draft behind
+        ((JavascriptExecutor) driver).executeScript("window.sessionStorage.removeItem('new_event');");
     }
 
     void verifyEventCreationDraft() {

@@ -55,6 +55,7 @@ import {
     validatedSelect,
     validateWith,
 } from '../../components/form-validation.ts';
+import {IntervalZone, intervalFields} from '../../components/date-interval.ts';
 
 import { adminConfig } from '../../admin-config';
 import { adminUrl } from '../../admin-router';
@@ -222,6 +223,10 @@ export class PromoCode extends LitElement {
             await this.saveCode(value);
         },
     });
+
+    // the validity of a code is entered in the time zone of the event; an organization's codes use UTC
+    readonly #interval = new IntervalZone(this,
+        () => (this.editingState?.data ?? this.loadDataTask.value)?.event?.timeZone ?? 'UTC');
 
     constructor() {
         super();
@@ -1011,16 +1016,20 @@ export class PromoCode extends LitElement {
                     <div class="section-card">
                         <div class="dialog-section-header">
                             <sl-icon name="calendar-event"></sl-icon>${t('admin.category-dialog.validity')}
-                            ${when(data.forEvent && data.event, () => html`<sl-badge variant="primary" pill>${data.event!.timeZone}</sl-badge>`)}
                         </div>
-                        <div class="section-body row" style="--alfio-row-cols: 2">
-                            ${this.#codeForm.field({ name: 'start', validators: validateWith(value => requiredValue(value)) },
-                                field => input(field, { name: 'start', label: t('admin.category-dialog.valid-from'), type: 'datetime-local' }))}
-                            ${this.#codeForm.field({
-                                name: 'end',
-                                // checked again when the start changes
-                                validators: { ...validateWith(value => this.validateEnd(value)), onChangeListenTo: ['start'] },
-                            }, field => input(field, { name: 'end', label: t('admin.category-dialog.valid-until'), type: 'datetime-local' }))}
+                        <div class="section-body">
+                            ${intervalFields({
+                                form: this.#codeForm,
+                                zone: this.#interval,
+                                submitted,
+                                startName: 'start',
+                                endName: 'end',
+                                startLabel: t('admin.category-dialog.valid-from'),
+                                endLabel: t('admin.category-dialog.valid-until'),
+                                startClassName: 'code-start',
+                                endClassName: 'code-end',
+                                endAfterStartMessage: t('admin.promo-code.error.end'),
+                            })}
                         </div>
                     </div>
 
@@ -1192,19 +1201,6 @@ export class PromoCode extends LitElement {
         const code = String(value ?? '').trim();
         if (code.length < 7 || !PROMO_CODE_PATTERN.test(code)) {
             return t('admin.promo-code.error.name');
-        }
-        return undefined;
-    }
-
-    private validateEnd(value: unknown): string | undefined {
-        const missing = requiredValue(value);
-        if (missing != null) {
-            return missing;
-        }
-        const start = this.#codeForm.api.state.values.start;
-        // datetime-local values (yyyy-MM-ddTHH:mm) sort as strings
-        if (start !== '' && String(value) <= start) {
-            return t('admin.promo-code.error.end');
         }
         return undefined;
     }

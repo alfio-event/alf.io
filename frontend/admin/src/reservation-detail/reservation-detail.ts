@@ -61,6 +61,7 @@ import {
     ValidatedInputOptions,
     validateWith,
 } from '../components/form-validation.ts';
+import {IntervalZone, intervalFields} from '../components/date-interval.ts';
 import {CancellationDialog} from '../components/cancellation-dialog.ts';
 import {InfoDialog} from '../components/info-dialog.ts';
 import {EditPaymentDialog} from '../event/payments-list/edit-payment-dialog.ts';
@@ -214,6 +215,9 @@ export class ReservationDetailPage extends LitElement {
             await this.save(value);
         },
     });
+
+    // the validity of the subscription is entered in the time zone of the purchase context
+    readonly #validityInterval = new IntervalZone(this, () => this.lastData?.context.timeZone ?? '');
 
     private get drafts(): Drafts {
         return this.#form.api.state.values;
@@ -864,16 +868,29 @@ export class ReservationDetailPage extends LitElement {
                     ${this.#form.field({ name: 'subscription.email', validators: validateWith(value => ifSubscription(() => emailAddress(value))) },
                         field => this.input(field, { name: 'email', label: t('admin.common.email'), type: 'email', prefixIcon: 'envelope' }))}
                     ${when(maxAllowed != null && maxAllowed > 0, () => formField(draft!, 'maxAllowed', { label: t('admin.reservation.subscription.max-usages'), type: 'number', icon: 'hash' }, onChange))}
-                    <div class="row">
-                        ${when(subscription.validityFrom, () => this.#form.field({
-                            name: 'subscription.validityFrom',
-                            validators: validateWith(value => ifSubscription(() => requiredValue(value))),
-                        }, field => this.input(field, { name: 'validityFrom', label: t('admin.category-dialog.valid-from'), type: 'datetime-local', helpText: t('admin.reservation.time-zone', timeZone) })))}
-                        ${when(subscription.validityTo, () => this.#form.field({
-                            name: 'subscription.validityTo',
-                            validators: validateWith(value => ifSubscription(() => requiredValue(value))),
-                        }, field => this.input(field, { name: 'validityTo', label: t('admin.additional-item.valid-to'), type: 'datetime-local', helpText: t('admin.reservation.time-zone', timeZone) })))}
-                    </div>
+                    ${when(subscription.validityFrom != null && subscription.validityTo != null, () => intervalFields({
+                        form: this.#form,
+                        zone: this.#validityInterval,
+                        submitted: this.#form.api.state.submissionAttempts > 0,
+                        startName: 'subscription.validityFrom',
+                        endName: 'subscription.validityTo',
+                        startLabel: t('admin.category-dialog.valid-from'),
+                        endLabel: t('admin.additional-item.valid-to'),
+                        startClassName: 'subscription-validity-from',
+                        endClassName: 'subscription-validity-to',
+                        appliesWhen: () => this.drafts.subscription != null,
+                    }), () => html`
+                        <div class="row">
+                            ${when(subscription.validityFrom, () => this.#form.field({
+                                name: 'subscription.validityFrom',
+                                validators: validateWith(value => ifSubscription(() => requiredValue(value))),
+                            }, field => this.input(field, { name: 'validityFrom', label: t('admin.category-dialog.valid-from'), type: 'datetime-local', helpText: t('admin.reservation.time-zone', timeZone) })))}
+                            ${when(subscription.validityTo, () => this.#form.field({
+                                name: 'subscription.validityTo',
+                                validators: validateWith(value => ifSubscription(() => requiredValue(value))),
+                            }, field => this.input(field, { name: 'validityTo', label: t('admin.additional-item.valid-to'), type: 'datetime-local', helpText: t('admin.reservation.time-zone', timeZone) })))}
+                        </div>
+                    `)}
                 </div>
             `,
             () => renderDetailList([

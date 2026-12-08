@@ -2,9 +2,9 @@ import {css, html, LitElement, TemplateResult} from 'lit';
 import {customElement, query, state} from 'lit/decorators.js';
 import {repeat} from 'lit/directives/repeat.js';
 import {when} from 'lit/directives/when.js';
-import {classMap} from 'lit/directives/class-map.js';
-import type {SlCheckbox, SlDialog, SlInput, SlSelect, SlRequestCloseEvent} from '@shoelace-style/shoelace';
+import type {SlCheckbox, SlDialog, SlRequestCloseEvent} from '@shoelace-style/shoelace';
 import {Task} from '@lit/task';
+import {TanStackFormController} from '@tanstack/lit-form';
 import {EventStatistic} from '../../model/event.ts';
 import {AdditionalField} from '../../model/additional-field.ts';
 import {AdditionalItem} from '../../model/additional-item.ts';
@@ -12,6 +12,14 @@ import {fetchJson} from '../../service/helpers.ts';
 import {dialog as dialogStyles, form, modernLayout, row, textColors} from '../../styles.ts';
 import {sectionCard} from '../../components/section-card.ts';
 import {taskContent} from '../../components/task-content.ts';
+import {
+    FormMountController,
+    requiredValue,
+    submitValidated,
+    validatedSelect,
+    validateWith,
+} from '../../components/form-validation.ts';
+import {IntervalZone, intervalFields} from '../../components/date-interval.ts';
 import '../../components/format-date.ts';
 import { t } from '../../service/i18n';
 
@@ -34,10 +42,19 @@ export interface CopyEventDialogOptions {
     // current begin/end of the form, used as default for the new event dates
     currentBegin: string;
     currentEnd: string;
+    // the time zone the dates of the form are expressed in
+    timeZone: string;
 }
 
 interface LoadedEvents {
     events: EventStatistic[];
+}
+
+interface CopyFormValues {
+    // the short name of the source event
+    source: string;
+    begin: string;
+    end: string;
 }
 
 function itemTitle(item: AdditionalItem): string {
@@ -68,17 +85,30 @@ export class CopyEventDialog extends LitElement {
 
     @state() private isOpen = false;
     @state() private selectedEvent: EventStatistic | null = null;
-    @state() private begin = '';
-    @state() private end = '';
     @state() private additionalFields: AdditionalField[] = [];
     @state() private additionalServices: AdditionalItem[] = [];
     @state() private selectedFieldNames: Set<string> = new Set();
     @state() private selectedServiceIds: Set<number> = new Set();
-    @state() private errors: Record<string, string> = {};
 
     @state() private preselectShortName = '';
 
+    private formTimeZone = '';
     private resolve: ((result: CopyEventSelection | null) => void) | null = null;
+
+    readonly #form = new TanStackFormController(this, {
+        defaultValues: {source: '', begin: '', end: ''} as CopyFormValues,
+        onSubmit: async ({value}) => {
+            this.closeWith(value);
+        },
+    });
+
+    // the dates of the new event, in the time zone it inherits from the source event
+    readonly #interval = new IntervalZone(this, () => this.selectedEvent?.timeZone ?? this.formTimeZone);
+
+    constructor() {
+        super();
+        new FormMountController(this, this.#form.api);
+    }
 
     private readonly loadEventsTask = new Task(this, {
         task: async ([open, preselect]): Promise<LoadedEvents | null> => {
@@ -148,13 +178,14 @@ export class CopyEventDialog extends LitElement {
 
     public open(options: CopyEventDialogOptions): Promise<CopyEventSelection | null> {
         this.selectedEvent = null;
-        this.begin = options.currentBegin;
-        this.end = options.currentEnd;
         this.additionalFields = [];
         this.additionalServices = [];
         this.selectedFieldNames = new Set();
         this.selectedServiceIds = new Set();
-        this.errors = {};
+        this.formTimeZone = options.timeZone;
+        const values: CopyFormValues = {source: '', begin: options.currentBegin, end: options.currentEnd};
+        this.#form.api.update({ ...this.#form.api.options, defaultValues: values });
+        this.#form.api.reset(values);
         this.preselectShortName = options.preselectShortName ?? '';
         this.isOpen = true;
         const promise = new Promise<CopyEventSelection | null>((resolve) => {
@@ -164,10 +195,6 @@ export class CopyEventDialog extends LitElement {
         return promise;
     }
 
-    private errorOf(field: string): string {
-        return this.errors[field] ?? '';
-    }
-
     protected render(): TemplateResult {
         if (!this.isOpen) {
             return html``;
@@ -175,11 +202,11 @@ export class CopyEventDialog extends LitElement {
         return html`
             <sl-dialog class="responsive-dialog" style="--alfio-dialog-max-width: 46rem" label=${t('admin.event-form.copy-from-previous')}
                        @sl-request-close=${this.onRequestClose} @sl-after-hide=${this.onAfterHide}>
-                <div class="dialog-form">
+                <form class="dialog-form" novalidate @submit=${this.onSubmit}>
                     ${taskContent(this.loadEventsTask, this.loadEventsTask.value ?? null,
                         t('admin.copy-event.load-failed'),
                         (data) => this.renderBody(data))}
-                </div>
+                </form>
                 <div slot="footer">
                     <sl-divider></sl-divider>
                     <div class="row" style="--alfio-row-cols: 3">
@@ -194,19 +221,32 @@ export class CopyEventDialog extends LitElement {
 
     private renderBody(data: LoadedEvents): TemplateResult {
         const events = data.events;
+        const submitted = this.#form.api.state.submissionAttempts > 0;
         return html`
             ${sectionCard({ icon: 'clipboard', title: t('admin.copy-event.source') }, html`
                 ${when(this.selectedEvent == null, () => html`
-                    <sl-select id="copy-event-source" label=${t('admin.copy-event.search')} placeholder=${t('admin.copy-event.search.placeholder')} hoist clearable
-                               class=${classMap({ error: this.errorOf('source') !== '' })}
-                               help-text=${this.errorOf('source')}
-                               @sl-change=${(e: Event) => this.onSourceChange(events, String((e.target as SlSelect).value))}>
-                        ${repeat(events, (e) => e.shortName, (e) => html`
-                            <sl-option value=${e.shortName}>
-                                ${e.displayName} (${e.shortName}) — <alfio-format-date date=${e.formattedBegin} time-zone=${e.timeZone}></alfio-format-date>
-                            </sl-option>
-                        `)}
-                    </sl-select>
+                    ${this.#form.field({ name: 'source', validators: validateWith(requiredValue) }, (field) =>
+                        validatedSelect({
+                            state: field.state,
+                            handleChange: (shortName: string) => {
+                                field.handleChange(shortName);
+                                const match = events.find((e) => e.shortName === shortName);
+                                if (match != null) {
+                                    void this.onEventSelected(match);
+                                }
+                            },
+                            handleBlur: () => field.handleBlur(),
+                        }, submitted, {
+                            id: 'copy-event-source',
+                            label: t('admin.copy-event.search'),
+                            placeholder: t('admin.copy-event.search.placeholder'),
+                        }, html`
+                            ${repeat(events, (e) => e.shortName, (e) => html`
+                                <sl-option value=${e.shortName}>
+                                    ${e.displayName} (${e.shortName}) — <alfio-format-date date=${e.formattedBegin} time-zone=${e.timeZone}></alfio-format-date>
+                                </sl-option>
+                            `)}
+                        `))}
                 `, () => html`
                     <div class="selected-event">
                         <div>
@@ -222,20 +262,19 @@ export class CopyEventDialog extends LitElement {
                     </div>
                 `)}
             `)}
-            ${sectionCard({ icon: 'calendar-range', title: t('admin.copy-event.dates') }, html`
-                <div class="row" style="--alfio-row-cols: 2">
-                    <sl-input id="copy-event-begin" label=${t('admin.event-form.begin')} type="datetime-local" required
-                              class=${classMap({ error: this.errorOf('begin') !== '' })}
-                              help-text=${this.errorOf('begin')}
-                              .value=${this.begin}
-                              @sl-input=${(e: Event) => this.setDate('begin', (e.target as SlInput).value)}></sl-input>
-                    <sl-input id="copy-event-end" label=${t('admin.event-detail.end')} type="datetime-local" required
-                              class=${classMap({ error: this.errorOf('end') !== '' })}
-                              help-text=${this.errorOf('end')}
-                              .value=${this.end}
-                              @sl-input=${(e: Event) => this.setDate('end', (e.target as SlInput).value)}></sl-input>
-                </div>
-            `)}
+            ${sectionCard({ icon: 'calendar-range', title: t('admin.copy-event.dates') }, intervalFields({
+                form: this.#form,
+                zone: this.#interval,
+                submitted,
+                startName: 'begin',
+                endName: 'end',
+                startLabel: t('admin.event-form.begin'),
+                endLabel: t('admin.event-detail.end'),
+                startId: 'copy-event-begin',
+                endId: 'copy-event-end',
+                // the dates of a new event
+                futureOnly: true,
+            }))}
             ${when(this.additionalFields.length > 0, () => sectionCard({ icon: 'list-check', title: t('admin.copy-event.additional-fields') }, html`
                 ${repeat(this.additionalFields, (f) => f.name, (f) => html`
                     <sl-checkbox ?checked=${this.selectedFieldNames.has(f.name)}
@@ -255,15 +294,9 @@ export class CopyEventDialog extends LitElement {
         `;
     }
 
-    private onSourceChange(events: EventStatistic[], shortName: string): void {
-        const match = events.find((e) => e.shortName === shortName);
-        if (match != null) {
-            void this.onEventSelected(match);
-        }
-    }
-
     private async onEventSelected(event: EventStatistic): Promise<void> {
         this.selectedEvent = event;
+        this.#form.api.setFieldValue('source', event.shortName);
         this.additionalFields = [];
         this.additionalServices = [];
         this.selectedFieldNames = new Set();
@@ -280,22 +313,12 @@ export class CopyEventDialog extends LitElement {
 
     private clearSelection = (): void => {
         this.selectedEvent = null;
+        this.#form.api.setFieldValue('source', '');
         this.additionalFields = [];
         this.additionalServices = [];
         this.selectedFieldNames = new Set();
         this.selectedServiceIds = new Set();
     };
-
-    private setDate(field: 'begin' | 'end', value: string): void {
-        if (field === 'begin') {
-            this.begin = value;
-        } else {
-            this.end = value;
-        }
-        const errors = { ...this.errors };
-        delete errors[field];
-        this.errors = errors;
-    }
 
     private toggleField(name: string, checked: boolean): void {
         const next = new Set(this.selectedFieldNames);
@@ -317,29 +340,23 @@ export class CopyEventDialog extends LitElement {
         this.selectedServiceIds = next;
     }
 
-    private onSubmit = (e: Event): void => {
+    private onSubmit = async (e: Event): Promise<void> => {
         e.preventDefault();
-        const errors: Record<string, string> = {};
-        if (this.selectedEvent == null) {
-            errors.source = t('admin.copy-event.source.required');
-        }
-        if (this.begin.trim() === '') {
-            errors.begin = t('admin.validation.required');
-        }
-        if (this.end.trim() === '') {
-            errors.end = t('admin.validation.required');
-        }
-        if (errors.begin == null && errors.end == null && this.begin >= this.end) {
-            errors.end = t('admin.validation.end-after-begin');
-        }
-        this.errors = errors;
-        if (Object.keys(errors).length > 0 || this.selectedEvent == null) {
+        await submitValidated(this.#form.api);
+    };
+
+    /**
+     * Called by the form once all the fields are valid
+     */
+    private closeWith(values: CopyFormValues): void {
+        const source = this.selectedEvent;
+        if (source == null) {
             return;
         }
         const selection: CopyEventSelection = {
-            source: this.selectedEvent,
-            begin: this.begin,
-            end: this.end,
+            source,
+            begin: values.begin,
+            end: values.end,
             additionalFields: this.additionalFields.filter((f) => this.selectedFieldNames.has(f.name)),
             additionalServices: this.additionalServices.filter((s) => this.selectedServiceIds.has(s.id)),
         };
@@ -347,7 +364,7 @@ export class CopyEventDialog extends LitElement {
         this.resolve = null;
         resolve?.(selection);
         void this.dialog?.hide();
-    };
+    }
 
     private onRequestClose = (e: SlRequestCloseEvent): void => {
         if (e.detail.source === 'overlay') {

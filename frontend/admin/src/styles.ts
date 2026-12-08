@@ -198,6 +198,12 @@ export const row = css`
             grid-template-columns: var(--alfio-custom-row-cols-layout);
             column-gap: var(--alfio-column-gap);
         }
+
+        /* a date interval: start, end, and the narrower "Times in" zone selector (see date-interval.ts) */
+        .row.custom.interval-row {
+            --alfio-custom-row-cols-layout: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 13rem);
+            column-gap: var(--sl-spacing-large);
+        }
     }
 `;
 

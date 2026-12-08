@@ -32,6 +32,7 @@ import {
     ValidatedInputOptions,
     validateWith
 } from "../../components/form-validation.ts";
+import {IntervalZone, intervalFields} from '../../components/date-interval.ts';
 import { t } from '../../service/i18n';
 
 @customElement('alfio-additional-item-edit')
@@ -75,6 +76,9 @@ export class AdditionalItemEdit extends LitElement {
             await this.save(value);
         },
     });
+
+    // the sale window of the item is entered in the time zone of the event
+    readonly #interval = new IntervalZone(this, () => this.event?.timeZone ?? '');
 
     constructor() {
         super();
@@ -269,22 +273,19 @@ export class AdditionalItemEdit extends LitElement {
                     </sl-select>
                 `)}
             `)}
-            <div class="row">
-                <div class="col">
-                    ${this.#form.field({name: 'availabilityAndPrices.inception', validators: validateWith(value => requiredValue(value))},
-                        field => validatedInput(field, this.submitted, {label: t('admin.category-dialog.valid-from'), type: 'datetime-local'}))}
-                </div>
-                <div class="col">
-                    ${this.#form.field({
-                            name: 'availabilityAndPrices.expiration',
-                            validators: {
-                                ...validateWith(value => this.validateExpiration(value)),
-                                onChangeListenTo: ['availabilityAndPrices.inception'],
-                            },
-                        },
-                        field => validatedInput(field, this.submitted, {label: t('admin.additional-item.valid-to'), type: 'datetime-local'}))}
-                </div>
-            </div>
+            ${intervalFields({
+                form: this.#form,
+                zone: this.#interval,
+                submitted: this.submitted,
+                startName: 'availabilityAndPrices.inception',
+                endName: 'availabilityAndPrices.expiration',
+                startLabel: t('admin.category-dialog.valid-from'),
+                endLabel: t('admin.additional-item.valid-to'),
+                startClassName: 'item-inception',
+                endClassName: 'item-expiration',
+                // the sale window of the item: its end is anchored to the event, not to its start
+                endAfterStartMessage: t('admin.promo-code.error.end'),
+            })}
             ${when(this.type === 'DONATION', () => html`
                 ${this.#form.field({name: 'availabilityAndPrices.fixPrice'}, field => html`
                     <sl-select required hoist label=${t('admin.additional-item.price-policy')} .value=${String(field.state.value)}
@@ -420,19 +421,6 @@ export class AdditionalItemEdit extends LitElement {
 
     private get availabilityAndPrices(): AvailabilityAndPricesForm {
         return this.#form.api.state.values.availabilityAndPrices;
-    }
-
-    private validateExpiration(value: unknown): string | undefined {
-        const missing = requiredValue(value);
-        if (missing != null) {
-            return missing;
-        }
-        const inception = extractDateTime(this.availabilityAndPrices.inception);
-        // datetime-local values (yyyy-MM-ddTHH:mm) sort as strings
-        if (inception !== '' && extractDateTime(String(value)) < inception) {
-            return t('admin.promo-code.error.end');
-        }
-        return undefined;
     }
 
     private validatePrice(value: unknown): string | undefined {

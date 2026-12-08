@@ -34,6 +34,12 @@ class EventCreateE2ETest extends BaseE2ETest {
         adminConsole.verifyEventCreationDraft();
     }
 
+    @Test
+    void proposeEndValidateIntervalAndConvertTimeZone() {
+        adminConsole.login();
+        adminConsole.verifyEventIntervalBehavior();
+    }
+
     /**
      * The other tests get their event from the API: this one goes through the whole form, with both kinds of
      * category. It checks that the event is saved as entered, that it can be published and sold, then deletes it

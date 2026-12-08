@@ -52,6 +52,7 @@ Background on 2 and on the placement of form actions:
 | A file picked or dropped by the user                          | `<alfio-file-upload>`, `components/file-upload.ts`                             |
 | A CSV import: template download, upload, file specifications  | `csvImport()`, `components/csv-import.ts`, see [CSV import](#9-csv-import)     |
 | A date or a date interval                                     | `<alfio-format-date>`, see [Dates](#8-dates)                                   |
+| A start/end interval edited in a form                         | `intervalFields()` + `IntervalZone`, `components/date-interval.ts`, see [Dates](#8-dates) |
 | Read-only "label: value" pairs                                | `detailList()`, `components/detail-list.ts`                                    |
 | A status shown as a badge                                     | `statusBadge()`, `components/status-badge.ts`                                  |
 | Search and pagination of a list                               | `ListSearchController`, `<alfio-pagination-bar>`                               |
@@ -463,6 +464,27 @@ Example: `event/check-in/add-attendees-dialog.ts`.
 - Where an element can't be used (e.g. the labels of a chart), call `formatDate()` from `service/date-format.ts`.
   The `day-month` style drops the year (`Jun 30`) for compact labels. Re-render on `DATE_FORMAT_CHANGED_EVENT`,
   as `<alfio-format-date>` does.
+
+### Editing an interval
+
+Every start/end pair of a form is rendered with `intervalFields()` (`components/date-interval.ts`), with one
+`IntervalZone` per interval; don't wire two datetime-local inputs by hand. The helper gives every interval the
+same behavior:
+
+- The values of the form stay wall-clock strings (`yyyy-MM-ddTHH:mm`) in the **reference time zone** (the
+  event's or the subscription's): saving and string comparison are unchanged.
+- A "Times in" selector shows the zone the user is typing in, offering the reference zone (default), the
+  browser's and UTC. It appears only when the browser's zone differs from the reference zone — when they
+  coincide there is no doubt to resolve, and the pair renders as a plain two-column row. Flipping it
+  converts what is displayed and never the stored instant; use `layout: 'bare'`, `selectorVisible` and
+  `zoneSelect()` to place one selector for several pairs (see `online-settings.ts`).
+- The end picker can't offer a date before the start, and a typed one fails validation. The end-after-start
+  rule is built in; add the rules of the screen with `validateStart`/`validateEnd`.
+- An end the user has set is never changed behind their back: when a moved start makes the interval invalid,
+  the end fails validation and the user fixes it deliberately.
+- Set `futureOnly` where a new start must be in the future (event creation): a past value loaded from an
+  existing item stays valid until the user touches it.
+- `optionalEnd` renders "until further notice" ends; `defaultEnd` proposes an end when one is still empty.
 
 ```html
 <!-- date + time (default) -->
