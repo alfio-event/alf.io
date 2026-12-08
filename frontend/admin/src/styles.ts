@@ -203,7 +203,7 @@ export const row = css`
 
 export const dialog = css`
     :host {
-        --sl-z-index-dialog: 1031; // bootstrap's navbar + 1
+        --sl-z-index-dialog: 1031; // above the navbar (1000, main.css)
     }
 
     /* set --alfio-dialog-max-width on the dialog to change the maximum width */

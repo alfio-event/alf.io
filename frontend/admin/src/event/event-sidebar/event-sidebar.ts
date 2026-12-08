@@ -204,7 +204,7 @@ export class EventSidebar extends LitElement {
             .go-to {
                 display: none;
             }
-            /* below Bootstrap's md breakpoint, the menu sits above the page */
+            /* below 992px (as in main.css), the menu sits above the page */
             @media (max-width: 991px) {
                 .sidebar {
                     max-height: none;

@@ -198,10 +198,13 @@ alfio-event-layout {
     margin-inline: auto;
 }
 
+/* sticky makes the column a stacking context: z-index lifts it, and the menus it opens (Actions, Download),
+   above the page, which comes later in the document. The navbar (1000) and the dialogs (1031) stay above it */
 alfio-event-layout > .event-sidebar-column {
     position: sticky;
     top: var(--admin-navbar-height, 0px);
     align-self: start;
+    z-index: 10;
 }
 
 alfio-event-layout > .event-page {
