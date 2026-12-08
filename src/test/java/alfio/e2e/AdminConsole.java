@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Base64;
 import java.util.EnumSet;
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -147,6 +148,78 @@ class AdminConsole {
         new WebDriverWait(driver, Duration.ofSeconds(30))
             .withMessage(() -> "the event status is not Live after publishing: " + shadowText(detail, ".page-title-row"))
             .until(_ -> shadowText(detail, ".page-title-row").contains("Live"));
+    }
+
+    /**
+     * Checks that the event saved by {@link #createEvent(EventDefinition, boolean)} has the values entered in the form,
+     * reading it back from the admin API. Must be called on a page of the admin.
+     */
+    @SuppressWarnings("unchecked")
+    void verifySavedEvent(EventDefinition expected, boolean withRestrictedCategory) {
+        var response = (Map<String, Object>) ((JavascriptExecutor) driver).executeAsyncScript("""
+            const [url, done] = arguments;
+            fetch(url, {credentials: 'include'})
+                .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status + ' ' + r.url)))
+                .then(done, e => done({error: String(e)}));
+            """, serverBaseUrl + "/admin/api/events/" + expected.slug());
+        assertFalse(response.containsKey("error"), () -> "cannot load " + expected.slug() + ": " + response.get("error"));
+        var event = (Map<String, Object>) response.get("event");
+        var slug = expected.slug();
+        assertEquals(expected.name(), event.get("displayName"), () -> "name of " + slug);
+        assertEquals(expected.location(), event.get("location"), () -> "location of " + slug);
+        assertEquals(expected.websiteUrl(), event.get("websiteUrl"), () -> "website of " + slug);
+        assertEquals(expected.termsAndConditionsUrl(), event.get("termsAndConditionsUrl"), () -> "terms and conditions of " + slug);
+        assertEquals(expected.privacyPolicyUrl(), event.get("privacyPolicyUrl"), () -> "privacy policy of " + slug);
+        assertEquals(Boolean.TRUE, event.get("fileBlobIdIsPresent"), () -> "logo of " + slug);
+        assertEquals(expected.maxTickets(), ((Number) event.get("availableSeats")).intValue(), () -> "seats of " + slug);
+        assertEquals(expected.currency(), event.get("currency"), () -> "currency of " + slug);
+        assertEquals(decimal(expected.price()), decimal(event.get("regularPrice")), () -> "price of " + slug);
+        assertEquals(decimal(expected.taxPercentage()), decimal(event.get("vatPercentage")), () -> "VAT of " + slug);
+        assertEquals(expected.taxIncludedInPrice(), event.get("vatIncluded"), () -> "VAT included in the price of " + slug);
+        var paymentMethods = ((List<String>) event.get("allowedPaymentProxies")).stream().sorted().toList();
+        assertEquals(expected.paymentMethods().stream().map(Enum::name).sorted().toList(), paymentMethods, () -> "payment methods of " + slug);
+        assertEquals("DRAFT", event.get("status"), () -> "status of " + slug + " before publishing");
+
+        var categories = (List<Map<String, Object>>) event.get("ticketCategories");
+        assertEquals(withRestrictedCategory ? List.of(expected.categoryName(), "Restricted") : List.of(expected.categoryName()),
+            categories.stream().map(c -> c.get("name")).toList(), () -> "categories of " + slug);
+        var standard = categories.getFirst();
+        assertEquals(Boolean.FALSE, standard.get("accessRestricted"), () -> "restriction of " + expected.categoryName());
+        assertEquals(decimal(expected.price()), decimal(standard.get("price")), () -> "price of " + expected.categoryName());
+        if (withRestrictedCategory) {
+            var restricted = categories.get(1);
+            assertEquals(Boolean.TRUE, restricted.get("accessRestricted"), "restriction of Restricted");
+            assertEquals(Boolean.TRUE, restricted.get("bounded"), "fixed allocation of Restricted");
+            assertEquals(5, ((Number) restricted.get("maxTickets")).intValue(), "seats of Restricted");
+        }
+        LOGGER.info("event {} saved as entered in the form", slug);
+    }
+
+    private static BigDecimal decimal(Object value) {
+        return new BigDecimal(String.valueOf(value)).stripTrailingZeros();
+    }
+
+    /**
+     * Publishes the event through the admin API, with the session of the organizer: faster than {@link #publishEvent(String)},
+     * for the events created by the tests' setup. Must be called on a page of the admin.
+     */
+    void publishEventWithApi(String slug) {
+        var result = (String) ((JavascriptExecutor) driver).executeAsyncScript("""
+            const [baseUrl, slug, done] = arguments;
+            const csrfHeader = document.querySelector('meta[name=_csrf_header]').getAttribute('content');
+            const csrf = document.querySelector('meta[name=_csrf]').getAttribute('content');
+            const check = r => r.ok ? r : Promise.reject(new Error(r.status + ' ' + r.url));
+            fetch(baseUrl + '/admin/api/events/' + slug, {credentials: 'include'})
+                .then(check).then(r => r.json())
+                .then(e => fetch(baseUrl + '/admin/api/events/' + e.event.id + '/status?active=true', {
+                    method: 'PUT',
+                    credentials: 'include',
+                    headers: {[csrfHeader]: csrf}
+                }))
+                .then(check).then(() => done('OK'), e => done(String(e)));
+            """, serverBaseUrl, slug);
+        assertEquals("OK", result, () -> "cannot publish " + slug);
+        LOGGER.info("event {} published", slug);
     }
 
     void deleteEvent(String slug) {

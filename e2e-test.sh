@@ -21,8 +21,8 @@ if ! command -v xvfb-run >/dev/null 2>&1; then
   exit 127
 fi
 
-if [[ -z "${E2E_SERVER_URL:-}" || -z "${E2E_ADMIN_USERNAME:-}" || -z "${E2E_ADMIN_PASSWORD:-}" ]]; then
-  echo "ERROR: set E2E_SERVER_URL, E2E_ADMIN_USERNAME and E2E_ADMIN_PASSWORD (see CONTRIBUTING.md)." >&2
+if [[ -z "${E2E_SERVER_URL:-}" || -z "${E2E_ADMIN_USERNAME:-}" || -z "${E2E_ADMIN_PASSWORD:-}" || -z "${E2E_SERVER_APIKEY:-}" ]]; then
+  echo "ERROR: set E2E_SERVER_URL, E2E_ADMIN_USERNAME, E2E_ADMIN_PASSWORD and E2E_SERVER_APIKEY (see CONTRIBUTING.md)." >&2
   exit 64
 fi
 

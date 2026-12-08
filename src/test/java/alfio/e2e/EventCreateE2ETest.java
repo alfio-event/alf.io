@@ -33,4 +33,32 @@ class EventCreateE2ETest extends BaseE2ETest {
         adminConsole.login();
         adminConsole.verifyEventCreationDraft();
     }
+
+    /**
+     * The other tests get their event from the API: this one goes through the whole form, with both kinds of
+     * category. It checks that the event is saved as entered, that it can be published and sold, then deletes it
+     * from its detail page.
+     */
+    @Test
+    void createPublishAndDeleteEventFromTheForm() {
+        var formSlug = "e2e-form-" + uniqueId();
+        var event = eventDefinition(formSlug);
+        var deleted = false;
+        try {
+            adminConsole.login();
+            adminConsole.createEvent(event, true);
+            adminConsole.verifySavedEvent(event, true);
+            adminConsole.publishEvent(formSlug);
+            adminConsole.logout();
+            // an attendee can buy a ticket
+            reservationFlowFor(formSlug).buyTicketWithBankTransfer("McForm");
+            adminConsole.login();
+            adminConsole.deleteEvent(formSlug);
+            deleted = true;
+        } finally {
+            if (!deleted) {
+                deleteEventIfExists(formSlug);
+            }
+        }
+    }
 }

@@ -77,6 +77,7 @@ Then set the following environment variables:
 | `E2E_ADMIN_USERNAME` | username of the admin user                                                  |
 | `E2E_ADMIN_PASSWORD` | password of the admin user                                                  |
 | `E2E_ORGANIZATION`   | (optional) name of the organization, defaults to the first one available    |
+| `E2E_SERVER_APIKEY`  | an API key with the `API_CLIENT` role, from the admin's "API keys" page, in the same organization the tests use: the tests create and delete their events with it |
 
 #### Proving that you've run them
 

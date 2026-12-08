@@ -13,6 +13,7 @@ hierynomus-license = "0.16.1"
 kordamp-jacoco = "0.54.0"
 lombok-plugin = "9.5.0"
 sonarqube = "7.5.0.8588"
+test-retry = "1.6.6"
 spring-boot = "4.1.2"
 spring-dependency-management = "1.1.7"
 
@@ -145,5 +146,6 @@ hierynomus-license = { id = "com.github.hierynomus.license", version.ref = "hier
 kordamp-jacoco = { id = "org.kordamp.gradle.jacoco", version.ref = "kordamp-jacoco" }
 lombok = { id = "io.freefair.lombok", version.ref = "lombok-plugin" }
 sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }
+test-retry = { id = "org.gradle.test-retry", version.ref = "test-retry" }
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 spring-dependency-management = { id = "io.spring.dependency-management", version.ref = "spring-dependency-management" }

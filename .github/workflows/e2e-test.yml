@@ -31,6 +31,7 @@ jobs:
               run: ./gradlew e2eTest -Pverbose
               env:
                   E2E_SERVER_URL: ${{ secrets.E2E_SERVER_URL }}
+                  E2E_SERVER_APIKEY: ${{ secrets.E2E_SERVER_APIKEY }}
                   E2E_ADMIN_USERNAME: ${{ secrets.E2E_ADMIN_USERNAME }}
                   E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
                   E2E_ORGANIZATION: ${{ secrets.E2E_ORGANIZATION }}

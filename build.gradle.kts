@@ -57,6 +57,7 @@ plugins {
     // id("net.ltgt.errorprone") version "3.1.0"
     alias(libs.plugins.gradle.node)
     alias(libs.plugins.forbiddenapis)
+    alias(libs.plugins.test.retry)
 }
 
 // see the comment next to "flyway" in gradle/libs.versions.toml
@@ -375,6 +376,13 @@ val e2eTest = tasks.register<Test>("e2eTest") {
     // the tests drive a remote server: there's no coverage to measure
     extensions.configure<JacocoTaskExtension> {
         isEnabled = false
+    }
+    // a failed test is retried once, on a new browser session and a new event: the remote browsers occasionally
+    // lose the connection (BrowserStack proxy errors, hung commands). A real failure fails twice
+    retry {
+        maxRetries = 1
+        // with many failures something is broken for real: don't double the duration of the run
+        maxFailures = 5
     }
 }
 

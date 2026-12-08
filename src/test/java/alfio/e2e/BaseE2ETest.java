@@ -23,6 +23,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.Timeout;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
@@ -34,8 +36,9 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Each test runs on its own browser session, against its own event. The event is created and published
- * through the admin console before the test, and deleted afterwards.
+ * Each test runs on its own browser session, against its own event. The event is created through the admin
+ * public API before the test, published by the organizer, and deleted through the API afterwards. Creating it
+ * through the form is covered by {@link EventCreateE2ETest}.
  * <p>
  * E2E tests are excluded from the regular build. Run them with "./gradlew e2eTest".
  * For testing with browserstack you need to set the following ENV Variables:
@@ -46,6 +49,7 @@ import java.util.concurrent.TimeUnit;
  * E2E_SERVER_URL
  * E2E_ADMIN_USERNAME
  * E2E_ADMIN_PASSWORD
+ * E2E_SERVER_APIKEY: API key (ROLE_API_CLIENT) of the organization the events are created in, the same one E2E_ORGANIZATION selects
  * E2E_ORGANIZATION (optional, defaults to the first organization available to the admin user)
  * E2E_BROWSER: chrome
  * <p>
@@ -59,6 +63,7 @@ import java.util.concurrent.TimeUnit;
 @Timeout(value = 10L, unit = TimeUnit.MINUTES)
 abstract class BaseE2ETest {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(BaseE2ETest.class);
     static final String E2E_TAG = "e2e";
 
     static final boolean CI_RUN = "true".equals(System.getenv("E2E_CI_RUN"));
@@ -70,6 +75,7 @@ abstract class BaseE2ETest {
     private Environment environment;
 
     private BrowserWebDriver browserWebDriver;
+    private E2EEventApi eventApi;
     private boolean eventSubmitted;
 
     protected String slug;
@@ -80,6 +86,11 @@ abstract class BaseE2ETest {
     void setUpEvent(TestInfo testInfo) {
         var serverBaseUrl = environment.getRequiredProperty("e2e.server.url");
         slug = "e2e-" + UUID.randomUUID();
+        //
+        // the event is created before opening the browser: if the server is not available, no session is wasted
+        eventApi = new E2EEventApi(serverBaseUrl, environment.getRequiredProperty("e2e.server.apikey"));
+        eventSubmitted = true;
+        eventApi.createEvent(eventDefinition(slug), withRestrictedCategory());
         browserWebDriver = browserWebDriverFactory.create(getClass().getSimpleName() + "." + testInfo.getTestMethod().orElseThrow().getName());
         adminConsole = new AdminConsole(browserWebDriver,
             serverBaseUrl,
@@ -90,12 +101,11 @@ abstract class BaseE2ETest {
             serverBaseUrl + "/event/" + slug,
             environment.getProperty("e2e.email", "noreply@example.org"));
         //
-        // the organizer sets up the event
+        // the API creates a draft, and the API key cannot publish it: the organizer does
         adminConsole.login();
-        eventSubmitted = true;
-        adminConsole.createEvent(eventDefinition(), withRestrictedCategory());
-        adminConsole.publishEvent(slug);
-        adminConsole.logout();
+        adminConsole.publishEventWithApi(slug);
+        // the test starts as an anonymous user
+        browserWebDriver.driver.manage().deleteAllCookies();
     }
 
     /**
@@ -104,16 +114,34 @@ abstract class BaseE2ETest {
      */
     @AfterEach
     void deleteEvent() {
-        if (browserWebDriver == null) {
-            return;
-        }
         try {
-            if (eventSubmitted) {
-                adminConsole.login();
-                adminConsole.deleteEvent(slug);
+            if (browserWebDriver != null) {
+                browserWebDriver.driver.quit();
             }
         } finally {
-            browserWebDriver.driver.quit();
+            if (eventSubmitted) {
+                eventApi.deleteEvent(slug);
+            }
+        }
+    }
+
+    /**
+     * The attendee's flow for an event created by the test itself, in the same browser session
+     */
+    protected ReservationFlow reservationFlowFor(String eventSlug) {
+        return new ReservationFlow(browserWebDriver,
+            environment.getRequiredProperty("e2e.server.url") + "/event/" + eventSlug,
+            environment.getProperty("e2e.email", "noreply@example.org"));
+    }
+
+    /**
+     * Deletes, through the API, an event created by the test itself. Errors are logged: the event might not exist.
+     */
+    protected void deleteEventIfExists(String eventSlug) {
+        try {
+            eventApi.deleteEvent(eventSlug);
+        } catch (RuntimeException e) {
+            LOGGER.debug("event {} not deleted", eventSlug, e);
         }
     }
 
@@ -144,7 +172,10 @@ abstract class BaseE2ETest {
         return false;
     }
 
-    private AdminConsole.EventDefinition eventDefinition() {
+    /**
+     * The event of the test, with the given URL
+     */
+    protected AdminConsole.EventDefinition eventDefinition(String slug) {
         return new AdminConsole.EventDefinition(slug,
             "Event Name",
             "Pollegio 6742 Switzerland",
