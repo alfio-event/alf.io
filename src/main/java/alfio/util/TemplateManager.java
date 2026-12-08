@@ -25,8 +25,10 @@ import alfio.model.Event;
 import alfio.model.PurchaseContext;
 import alfio.model.PurchaseContextFieldDescription;
 import alfio.model.system.ConfigurationKeys;
+import ch.digitalfondue.mjml4j.Mjml4j;
 import com.samskivert.mustache.Mustache;
 import com.samskivert.mustache.Mustache.Compiler;
+import com.samskivert.mustache.MustacheException;
 import com.samskivert.mustache.Template;
 import org.apache.commons.lang3.tuple.Pair;
 import org.slf4j.Logger;
@@ -59,6 +61,11 @@ public class TemplateManager {
     public static final String VAT_TRANSLATION_TEMPLATE_KEY = "vatTranslation";
     public static final String MAIL_FOOTER = "mailFooter";
     private static final Logger log = LoggerFactory.getLogger(TemplateManager.class);
+    /**
+     * The links to the Google and Apple Wallet passes. Google allows a link to its wallet only together with its
+     * official badge, which a text e-mail cannot show.
+     */
+    private static final Pattern WALLET_PASS_LINK = Pattern.compile("/api/(?:wallet|pass)/event/[^/]+/v1/version/passes/");
 
     public enum TemplateOutput {
         TEXT, HTML
@@ -102,17 +109,15 @@ public class TemplateManager {
         return String.valueOf(o);
     }
 
-    
+
     private RenderedTemplate renderMultipartTemplate(PurchaseContext purchaseContext, TemplateResource templateResource, Map<String, Object> model, Locale locale) {
     	var enrichedModel = modelEnricher(model, purchaseContext, locale);
-        var options = configurationManager.getFor(EnumSet.of(ConfigurationKeys.MAIL_FOOTER, ConfigurationKeys.ENABLE_HTML_EMAILS), purchaseContext.getConfigurationLevel());
-        var mailFooter = options.get(ConfigurationKeys.MAIL_FOOTER);
-        enrichedModel.put("hasMailFooter", mailFooter.isPresent());
-        enrichedModel.put(MAIL_FOOTER, mailFooter.getValueOrNull());
+        var options = mailOptions(purchaseContext);
+        addMailFooter(enrichedModel, options);
     	var isMultipart = templateResource.isMultipart();
-    	
+
         var textRender = render(new ClassPathResource(templateResource.classPath()), enrichedModel, locale, purchaseContext, isMultipart ? TemplateOutput.TEXT : templateResource.getTemplateOutput());
-        
+
         boolean htmlEnabled = options.get(ConfigurationKeys.ENABLE_HTML_EMAILS).getValueAsBooleanOrDefault();
 
         String htmlRender = null;
@@ -124,11 +129,104 @@ public class TemplateManager {
     	return RenderedTemplate.multipart(textRender, htmlRender, model);
     }
 
+    /**
+     * Renders a template, using the closest override (event, organization, system) when there is one.
+     * <ul>
+     *     <li>The HTML override of a multipart template, compiled from MJML, wins over the text override:
+     *     the e-mail is multipart, and its text part is generated from the rendered HTML.
+     *     When HTML e-mails are disabled, only that text part is sent.</li>
+     *     <li>Otherwise, a text override is sent as plain text.</li>
+     *     <li>Without overrides, the default templates are used.</li>
+     * </ul>
+     */
     public RenderedTemplate renderTemplate(PurchaseContext purchaseContext, TemplateResource templateResource, Map<String, Object> model, Locale locale) {
         Map<String, Object> updatedModel = modelEnricher(model, purchaseContext, locale);
-        return uploadedResourceManager.findCascading(purchaseContext.getOrganizationId(), purchaseContext.event().map(Event::getId).orElse(null), templateResource.getSavedName(locale))
+        int organizationId = purchaseContext.getOrganizationId();
+        Integer eventId = purchaseContext.event().map(Event::getId).orElse(null);
+        if (templateResource.isMultipart()) {
+            var htmlOverride = uploadedResourceManager.findCascading(organizationId, eventId, templateResource.getSavedHtmlName(locale));
+            if (htmlOverride.isPresent()) {
+                var email = renderHtmlEmail(purchaseContext, new String(htmlOverride.get(), StandardCharsets.UTF_8), updatedModel, locale);
+                if (email.htmlEnabled()) {
+                    return RenderedTemplate.multipart(email.text(), email.html(), model);
+                }
+                return RenderedTemplate.plaintext(email.text(), model);
+            }
+        }
+        return uploadedResourceManager.findCascading(organizationId, eventId, templateResource.getSavedName(locale))
             .map(resource -> RenderedTemplate.plaintext(render(new ByteArrayResource(templateResource.replaceTokens(resource)), updatedModel, locale, purchaseContext, templateResource.getTemplateOutput()), model))
             .orElseGet(() -> renderMultipartTemplate(purchaseContext, templateResource, updatedModel, locale));
+    }
+
+    /**
+     * An HTML e-mail rendered from an HTML template, with the text version generated from it.
+     *
+     * @param html the rendered HTML
+     * @param text the text version of the HTML
+     * @param htmlEnabled whether HTML e-mails are enabled for the purchase context: if not, only the text is sent
+     */
+    public record HtmlEmail(String html, String text, boolean htmlEnabled) {
+    }
+
+    /**
+     * Renders an HTML e-mail template, e.g. compiled from MJML, and generates its text version.
+     * Both are returned whether HTML e-mails are enabled or not, so that the preview can show them.
+     *
+     * @throws IllegalStateException if the template cannot be rendered
+     */
+    public HtmlEmail renderHtmlEmail(PurchaseContext purchaseContext, String htmlTemplate, Map<String, Object> model, Locale locale) {
+        var enrichedModel = modelEnricher(model, purchaseContext, locale);
+        var options = mailOptions(purchaseContext);
+        addMailFooter(enrichedModel, options);
+        var html = render(new ByteArrayResource(htmlTemplate.getBytes(StandardCharsets.UTF_8)), enrichedModel, locale, purchaseContext, TemplateOutput.HTML);
+        boolean htmlEnabled = options.get(ConfigurationKeys.ENABLE_HTML_EMAILS).getValueAsBooleanOrDefault();
+        var text = HtmlToText.convert(html, href -> WALLET_PASS_LINK.matcher(href).find());
+        return new HtmlEmail(html, text, htmlEnabled);
+    }
+
+    /**
+     * Compiles the MJML source of an HTML override to an HTML Mustache template,
+     * and checks that the result can be compiled by Mustache.
+     *
+     * @param mjml the MJML source
+     * @param locale the language of the template, set as "lang" of the HTML document
+     * @return the HTML Mustache template
+     * @throws InvalidTemplateException if the MJML or the resulting Mustache template are not valid
+     */
+    public String compileMjml(String mjml, Locale locale) {
+        String html;
+        try {
+            // <mj-include> is not included for security reasons
+            html = Mjml4j.render(mjml, new Mjml4j.Configuration(locale.getLanguage(), Mjml4j.TextDirection.AUTO, null));
+        } catch (RuntimeException e) {
+            log.debug("invalid MJML template", e);
+            throw new InvalidTemplateException("Invalid MJML: " + e.getMessage(), e);
+        }
+        try {
+            compilers.get(TemplateOutput.HTML).compile(html);
+        } catch (MustacheException e) {
+            throw new InvalidTemplateException(e.getMessage(), e);
+        }
+        return html;
+    }
+
+    /**
+     * A template that cannot be compiled: the message describes the error, and can be shown to the user
+     */
+    public static class InvalidTemplateException extends RuntimeException {
+        public InvalidTemplateException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    private Map<ConfigurationKeys, ConfigurationManager.MaybeConfiguration> mailOptions(PurchaseContext purchaseContext) {
+        return configurationManager.getFor(EnumSet.of(ConfigurationKeys.MAIL_FOOTER, ConfigurationKeys.ENABLE_HTML_EMAILS), purchaseContext.getConfigurationLevel());
+    }
+
+    private static void addMailFooter(Map<String, Object> model, Map<ConfigurationKeys, ConfigurationManager.MaybeConfiguration> options) {
+        var mailFooter = options.get(ConfigurationKeys.MAIL_FOOTER);
+        model.put("hasMailFooter", mailFooter.isPresent());
+        model.put(MAIL_FOOTER, mailFooter.getValueOrNull());
     }
 
     public String renderString(PurchaseContext purchaseContext, String template, Map<String, Object> model, Locale locale, TemplateOutput templateOutput) {
@@ -334,7 +432,7 @@ public class TemplateManager {
         }
 
         void addText(String text) {
-            if (text.length() > 0) {
+            if (!text.isEmpty()) {
                 addChild(new TextNode(text));
             }
         }

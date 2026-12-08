@@ -4,17 +4,19 @@ import {repeat} from 'lit/directives/repeat.js';
 import {when} from 'lit/directives/when.js';
 import {Task} from '@lit/task';
 import {ContentLanguage} from '../model/purchase-context.ts';
-import {ResourceScope, TemplateDescriptor, templateContextInfo, templateRecipientInfo, TemplateOverride} from '../model/template.ts';
+import {HtmlTemplatePreview, ResourceScope, TemplateDescriptor, templateContextInfo, templateRecipientInfo, TemplateOverride} from '../model/template.ts';
 import {TemplateService} from '../service/template.ts';
 import {EventService} from '../service/event.ts';
 import {dispatchFeedback} from '../model/dom-events.ts';
 import {ConfirmationDialogService} from '../service/confirmation-dialog.ts';
 import {downloadFile, errorMessage, responseErrorMessage} from '../service/helpers.ts';
-import {badges, base, modernLayout, textColors} from '../styles.ts';
+import {badges, base, modernLayout, row, textColors} from '../styles.ts';
 import {taskContent} from '../components/task-content.ts';
 import {sectionCard} from '../components/section-card.ts';
+import {externalLink} from '../components/external-link.ts';
 import '../components/code-editor.ts';
 import {mustacheLanguage} from './mustache-language.ts';
+import {mjmlLanguage} from './mjml-language.ts';
 import { t } from '../service/i18n';
 
 interface LocaleEdit {
@@ -31,6 +33,12 @@ interface LocaleEdit {
     previewText: string;
     // a binary preview (e.g. a PDF) has been downloaded: saving is allowed
     binaryPreview: boolean;
+    // HTML templates: a customized text version, which is sent as plain text as long as there is no HTML override
+    textOverride: TemplateOverride | null;
+    // HTML templates: the last preview, with the HTML and the text generated from it
+    htmlPreview: HtmlTemplatePreview | null;
+    // HTML templates: the preview shows the text version instead of the HTML
+    previewShowsText: boolean;
 }
 
 interface LoadedData {
@@ -38,6 +46,8 @@ interface LoadedData {
     locales: LocaleEdit[];
     // the template in the list of overridable templates, with its context; null if the name is unknown
     descriptor: TemplateDescriptor | null;
+    // a multipart e-mail: the editor edits the MJML source of its HTML version, the text version is generated
+    html: boolean;
 }
 
 /**
@@ -59,6 +69,8 @@ export class TemplateEdit extends LitElement {
     @state() private busyLocale: string | null = null;
     @state() private reloadCount = 0;
 
+    private readonly mjml = mjmlLanguage();
+
     private readonly loadTask = new Task(this, {
         task: async ([resourceName, system, organizationId, eventName]): Promise<LoadedData> => {
             if (!this.ready) {
@@ -73,9 +85,10 @@ export class TemplateEdit extends LitElement {
                 languagesPromise = TemplateService.allLanguages();
             }
             const [languages, descriptors] = await Promise.all([languagesPromise, TemplateService.listTemplates()]);
-            const locales = await Promise.all(languages.map((language) => this.loadLocale(scope, resourceName, language)));
             const descriptor = descriptors.find((d) => d.name === resourceName) ?? null;
-            return {scope, locales, descriptor};
+            const htmlTemplate = descriptor?.html ?? false;
+            const locales = await Promise.all(languages.map((language) => this.loadLocale(scope, resourceName, language, htmlTemplate)));
+            return {scope, locales, descriptor, html: htmlTemplate};
         },
         args: () => [this.resourceName, this.system, this.organizationId, this.eventName, this.reloadCount] as const,
         onComplete: (data) => {
@@ -107,28 +120,22 @@ export class TemplateEdit extends LitElement {
         return {type: 'event', organizationId: event.organizationId, eventId: event.id};
     }
 
-    private async loadLocale(scope: ResourceScope, resourceName: string, language: ContentLanguage): Promise<LocaleEdit> {
+    private async loadLocale(scope: ResourceScope, resourceName: string, language: ContentLanguage, htmlTemplate: boolean): Promise<LocaleEdit> {
         const locale = language.locale;
         const fileName = TemplateService.fileName(resourceName, locale);
+        if (htmlTemplate) {
+            const [templateBody, override, textOverride] = await Promise.all([
+                TemplateService.mjmlBody(resourceName, locale),
+                TemplateService.loadOverride(scope, TemplateService.mjmlFileName(resourceName, locale)),
+                TemplateService.loadOverride(scope, fileName),
+            ]);
+            return newLocaleEdit(language, templateBody, override, textOverride);
+        }
         const [templateBody, override] = await Promise.all([
             TemplateService.templateBody(resourceName, locale),
             TemplateService.loadOverride(scope, fileName),
         ]);
-        let original = templateBody;
-        if (override != null) {
-            original = override.content;
-        }
-        return {
-            language,
-            locale,
-            templateBody,
-            original,
-            current: original,
-            override,
-            previewMode: false,
-            previewText: '',
-            binaryPreview: false,
-        };
+        return newLocaleEdit(language, templateBody, override, null);
     }
 
     static readonly styles = [
@@ -136,6 +143,7 @@ export class TemplateEdit extends LitElement {
         badges,
         textColors,
         modernLayout,
+        row,
         css`
             :host {
                 display: block;
@@ -152,6 +160,24 @@ export class TemplateEdit extends LitElement {
             alfio-code-editor {
                 --alfio-code-editor-height: max(24rem, calc(100vh - 30rem));
             }
+            .html-description {
+                margin: 0 0 var(--sl-spacing-medium);
+            }
+            .text-override-actions {
+                margin-top: var(--sl-spacing-small);
+            }
+            .preview-format {
+                margin-bottom: var(--sl-spacing-small);
+            }
+            iframe.html-preview {
+                display: block;
+                width: 100%;
+                height: max(24rem, calc(100vh - 30rem));
+                border: 1px solid var(--sl-input-border-color);
+                border-radius: var(--sl-input-border-radius);
+                /* the e-mail sets its own colors */
+                background: white;
+            }
             pre.preview {
                 margin: 0;
                 padding: var(--sl-spacing-medium);
@@ -165,18 +191,21 @@ export class TemplateEdit extends LitElement {
                 overflow: auto;
                 white-space: pre-wrap;
             }
-            .locale-actions {
+            .editor-toolbar {
                 display: flex;
                 flex-wrap: wrap;
                 justify-content: space-between;
                 align-items: center;
                 gap: var(--sl-spacing-small);
+                margin-bottom: var(--sl-spacing-small);
             }
-            .locale-actions .right {
+            .save-column {
                 display: flex;
-                flex-wrap: wrap;
-                align-items: center;
-                gap: var(--sl-spacing-x-small);
+                flex-direction: column;
+            }
+            .save-hint {
+                margin: var(--sl-spacing-2x-small) 0 0;
+                font-size: var(--sl-font-size-x-small);
             }
             sl-tab sl-badge {
                 margin-inline-start: var(--sl-spacing-2x-small);
@@ -203,6 +232,12 @@ export class TemplateEdit extends LitElement {
     private renderEditor(data: LoadedData): TemplateResult {
         return sectionCard({icon: 'file-earmark-code', title: this.resourceName, badge: this.metadataBadges(data.descriptor)}, html`
             <p class="scope-description text-muted">${this.scopeDescription(data.scope)}</p>
+            ${when(data.html, () => html`
+                <p class="html-description">
+                    ${t('admin.template.html.description')}
+                    ${externalLink('https://documentation.mjml.io/', t('admin.template.html.documentation'))}
+                </p>
+            `)}
             ${when(data.scope.type === 'system', () => html`
                 <sl-alert open variant="primary">
                     <sl-icon slot="icon" name="info-circle"></sl-icon>
@@ -253,11 +288,26 @@ export class TemplateEdit extends LitElement {
     private renderLocale(data: LoadedData, st: LocaleEdit): TemplateResult {
         const busy = this.busyLocale === st.locale;
         return html`
+            ${when(data.html && st.override == null && st.textOverride != null, () => this.textOverrideNotice(data, st, busy))}
+            <div class="editor-toolbar">
+                <sl-button-group label=${t('admin.template.mode')}>
+                    <sl-button size="small" variant=${this.modeVariant(!st.previewMode)} data-action="edit" ?disabled=${busy}
+                               @click=${() => this.updateLocale(st.locale, {previewMode: false})}>
+                        <sl-icon slot="prefix" name="pencil"></sl-icon>${t('admin.common.edit')}
+                    </sl-button>
+                    <sl-button size="small" variant=${this.modeVariant(st.previewMode)} data-action="preview"
+                               ?loading=${busy && !st.previewMode} ?disabled=${busy || data.scope.type === 'system'}
+                               @click=${() => this.previewFor(data, st)}>
+                        <sl-icon slot="prefix" name="eye"></sl-icon>${t('admin.common.preview')}
+                    </sl-button>
+                </sl-button-group>
+                <sl-button size="small" variant="default" data-action="reset" ?disabled=${busy} @click=${() => this.resetFor(st)}>${t('admin.common.reset')}</sl-button>
+            </div>
             ${when(st.previewMode,
-                () => html`<pre class="preview">${st.previewText}</pre>`,
+                () => this.renderPreview(st),
                 () => html`
                     <alfio-code-editor
-                        .language=${mustacheLanguage}
+                        .language=${this.editorLanguage(data)}
                         .value=${st.current}
                         @value-changed=${(e: CustomEvent<string>) => this.updateLocale(st.locale, {current: e.detail})}>
                     </alfio-code-editor>
@@ -270,31 +320,91 @@ export class TemplateEdit extends LitElement {
                 </sl-alert>
             `)}
             <sl-divider></sl-divider>
-            <div class="locale-actions">
+            <div class="row" style="--alfio-row-cols: 3">
                 <div>
                     ${when(this.showDelete(data.scope, st), () => html`
-                        <sl-button variant="danger" data-action="delete" ?disabled=${busy} @click=${() => this.deleteFor(data, st)}>
+                        <sl-button variant="danger" size="large" data-action="delete" ?disabled=${busy} @click=${() => this.deleteFor(data, st)}>
                             <sl-icon slot="prefix" name="trash"></sl-icon>${t('admin.common.delete')}
                         </sl-button>
                     `)}
                 </div>
-                <div class="right">
-                    <sl-button variant="default" data-action="reset" ?disabled=${busy} @click=${() => this.resetFor(st)}>${t('admin.common.reset')}</sl-button>
-                    ${when(st.previewMode,
-                        () => html`
-                            <sl-button variant="default" data-action="close-preview" ?disabled=${busy}
-                                       @click=${() => this.updateLocale(st.locale, {previewMode: false})}>${t('admin.template.close-preview')}</sl-button>
-                        `,
-                        () => html`
-                            <sl-button variant="default" data-action="preview" ?disabled=${busy || data.scope.type === 'system'}
-                                       @click=${() => this.previewFor(data, st)}>${t('admin.common.preview')}</sl-button>
-                        `)}
-                    ${when(this.canSave(data.scope, st), () => html`
-                        <sl-button variant="warning" size="large" data-action="save" ?loading=${busy} ?disabled=${busy}
-                                   @click=${() => this.saveFor(data, st)}>${t('admin.common.save')}</sl-button>
+                <div></div>
+                <div class="save-column">
+                    <sl-button variant="warning" size="large" data-action="save" ?loading=${busy && st.previewMode} ?disabled=${busy || !this.canSave(data.scope, st)}
+                               @click=${() => this.saveFor(data, st)}>${t('admin.common.save')}</sl-button>
+                    ${when(!this.canSave(data.scope, st), () => html`
+                        <p class="save-hint text-muted">${t('admin.template.preview-before-save')}</p>
                     `)}
                 </div>
             </div>
+        `;
+    }
+
+    /**
+     * The selected mode of the Edit / Preview group is highlighted
+     */
+    private modeVariant(selected: boolean): 'primary' | 'default' {
+        if (selected) {
+            return 'primary';
+        }
+        return 'default';
+    }
+
+    private editorLanguage(data: LoadedData) {
+        if (data.html) {
+            return this.mjml;
+        }
+        return mustacheLanguage;
+    }
+
+    private renderPreview(st: LocaleEdit): TemplateResult {
+        const preview = st.htmlPreview;
+        if (preview == null) {
+            return html`<pre class="preview">${st.previewText}</pre>`;
+        }
+        let format = 'html';
+        if (st.previewShowsText) {
+            format = 'text';
+        }
+        return html`
+            ${when(!preview.htmlEnabled, () => html`
+                <sl-alert open variant="primary">
+                    <sl-icon slot="icon" name="info-circle"></sl-icon>
+                    ${t('admin.template.html.disabled')}
+                </sl-alert>
+            `)}
+            <sl-radio-group class="preview-format" size="small" label=${t('admin.template.html.preview-format')} value=${format}
+                            @sl-change=${(e: Event) => this.updateLocale(st.locale, {previewShowsText: (e.target as HTMLInputElement).value === 'text'})}>
+                <sl-radio-button value="html">${t('admin.template.html.preview-html')}</sl-radio-button>
+                <sl-radio-button value="text">${t('admin.template.html.preview-text')}</sl-radio-button>
+            </sl-radio-group>
+            ${when(st.previewShowsText,
+                () => html`<pre class="preview text-preview">${preview.text}</pre>`,
+                // no scripts, no access to the admin: the e-mail is only displayed
+                () => html`<iframe class="html-preview" sandbox="" title=${t('admin.template.html.preview-title')} .srcdoc=${preview.html}></iframe>`)}
+        `;
+    }
+
+    /**
+     * An HTML template with a customized text version and no HTML override is sent as plain text:
+     * saving an HTML version replaces it. The text version can be deleted where it was saved.
+     */
+    private textOverrideNotice(data: LoadedData, st: LocaleEdit, busy: boolean): TemplateResult {
+        return html`
+            <sl-alert open variant="warning" class="text-override-alert">
+                <sl-icon slot="icon" name="exclamation-triangle"></sl-icon>
+                ${t('admin.template.html.text-override')}
+                ${when(this.savedAtThisLevel(data.scope, st.textOverride),
+                    () => html`
+                        <div class="text-override-actions">
+                            <sl-button variant="danger" size="small" data-action="delete-text" ?disabled=${busy}
+                                       @click=${() => this.deleteTextOverrideFor(data, st)}>
+                                <sl-icon slot="prefix" name="trash"></sl-icon>${t('admin.template.html.delete-text')}
+                            </sl-button>
+                        </div>
+                    `,
+                    () => html` ${t('admin.template.html.text-override.inherited')}`)}
+            </sl-alert>
         `;
     }
 
@@ -326,11 +436,15 @@ export class TemplateEdit extends LitElement {
      * an organization override inherited by an event cannot be deleted from the event
      */
     private showDelete(scope: ResourceScope, st: LocaleEdit): boolean {
-        if (st.override == null) {
+        return this.savedAtThisLevel(scope, st.override);
+    }
+
+    private savedAtThisLevel(scope: ResourceScope, override: TemplateOverride | null): boolean {
+        if (override == null) {
             return false;
         }
         if (scope.type === 'event') {
-            return st.override.metadata.eventId === scope.eventId;
+            return override.metadata.eventId === scope.eventId;
         }
         return true;
     }
@@ -342,7 +456,12 @@ export class TemplateEdit extends LitElement {
         this.error = null;
         this.busyLocale = st.locale;
         try {
-            const res = await TemplateService.save(data.scope, TemplateService.fileName(this.resourceName, st.locale), st.current);
+            let res: Response;
+            if (data.html) {
+                res = await TemplateService.saveHtml(data.scope, this.resourceName, st.locale, st.current);
+            } else {
+                res = await TemplateService.save(data.scope, TemplateService.fileName(this.resourceName, st.locale), st.current);
+            }
             if (!res.ok) {
                 throw new Error(await responseErrorMessage(res, t('admin.error.unexpected-status', res.status)));
             }
@@ -369,7 +488,12 @@ export class TemplateEdit extends LitElement {
         this.error = null;
         this.busyLocale = st.locale;
         try {
-            const res = await TemplateService.remove(data.scope, TemplateService.fileName(this.resourceName, st.locale));
+            let res: Response;
+            if (data.html) {
+                res = await TemplateService.removeHtml(data.scope, this.resourceName, st.locale);
+            } else {
+                res = await TemplateService.remove(data.scope, TemplateService.fileName(this.resourceName, st.locale));
+            }
             if (!res.ok) {
                 throw new Error(await responseErrorMessage(res, t('admin.error.unexpected-status', res.status)));
             }
@@ -382,8 +506,35 @@ export class TemplateEdit extends LitElement {
         }
     }
 
+    private async deleteTextOverrideFor(data: LoadedData, st: LocaleEdit): Promise<void> {
+        if (this.busyLocale != null) {
+            return;
+        }
+        const confirmed = await ConfirmationDialogService.requestConfirm(
+            t('admin.template.html.delete-text.title'),
+            t('admin.template.html.delete-text.text', st.locale, this.resourceName),
+            'danger');
+        if (!confirmed) {
+            return;
+        }
+        this.error = null;
+        this.busyLocale = st.locale;
+        try {
+            const res = await TemplateService.remove(data.scope, TemplateService.fileName(this.resourceName, st.locale));
+            if (!res.ok) {
+                throw new Error(await responseErrorMessage(res, t('admin.error.unexpected-status', res.status)));
+            }
+            dispatchFeedback({type: 'success', message: t('admin.template.html.text-deleted', st.locale, this.resourceName)}, this);
+            this.reloadCount++;
+        } catch (e) {
+            this.error = errorMessage(e, t('admin.template.delete-failed'));
+        } finally {
+            this.busyLocale = null;
+        }
+    }
+
     private resetFor(st: LocaleEdit): void {
-        this.updateLocale(st.locale, {current: st.original, previewMode: false, previewText: ''});
+        this.updateLocale(st.locale, {current: st.original, previewMode: false, previewText: '', htmlPreview: null});
     }
 
     private async previewFor(data: LoadedData, st: LocaleEdit): Promise<void> {
@@ -393,6 +544,11 @@ export class TemplateEdit extends LitElement {
         this.error = null;
         this.busyLocale = st.locale;
         try {
+            if (data.html) {
+                const htmlPreview = await TemplateService.previewHtml(this.resourceName, st.locale, data.scope, st.current);
+                this.updateLocale(st.locale, {previewMode: true, htmlPreview, previewShowsText: false, binaryPreview: false});
+                return;
+            }
             const res = await TemplateService.preview(this.resourceName, st.locale, data.scope,
                 TemplateService.fileName(this.resourceName, st.locale), st.current);
             if (!res.ok) {
@@ -426,6 +582,28 @@ export class TemplateEdit extends LitElement {
         }
         return t('admin.template.scope.event', this.eventName);
     }
+}
+
+function newLocaleEdit(language: ContentLanguage, templateBody: string, override: TemplateOverride | null,
+                       textOverride: TemplateOverride | null): LocaleEdit {
+    let original = templateBody;
+    if (override != null) {
+        original = override.content;
+    }
+    return {
+        language,
+        locale: language.locale,
+        templateBody,
+        original,
+        current: original,
+        override,
+        previewMode: false,
+        previewText: '',
+        binaryPreview: false,
+        textOverride,
+        htmlPreview: null,
+        previewShowsText: false,
+    };
 }
 
 declare global {

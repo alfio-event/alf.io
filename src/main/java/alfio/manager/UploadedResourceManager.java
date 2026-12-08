@@ -19,7 +19,7 @@ package alfio.manager;
 import alfio.model.UploadedResource;
 import alfio.model.modification.UploadBase64FileModification;
 import alfio.repository.UploadedResourceRepository;
-import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -92,7 +92,7 @@ public class UploadedResourceManager {
             uploadedResourceRepository.delete(file.getName());
         }
 
-        return Optional.ofNullable(uploadedResourceRepository.upload(null, null, file, getAttributes(file)));
+        return Optional.of(uploadedResourceRepository.upload(null, null, file, getAttributes(file)));
     }
 
     public Optional<Integer> saveResource(int organizationId, UploadBase64FileModification file) {
@@ -100,7 +100,7 @@ public class UploadedResourceManager {
             uploadedResourceRepository.delete(organizationId, file.getName());
         }
 
-        return Optional.ofNullable(uploadedResourceRepository.upload(organizationId, null, file, getAttributes(file)));
+        return Optional.of(uploadedResourceRepository.upload(organizationId, null, file, getAttributes(file)));
     }
 
     public Optional<Integer> saveResource(int organizationId, int eventId, UploadBase64FileModification file) {
@@ -108,7 +108,45 @@ public class UploadedResourceManager {
             uploadedResourceRepository.delete(organizationId, eventId, file.getName());
         }
 
-        return Optional.ofNullable(uploadedResourceRepository.upload(organizationId, eventId, file, getAttributes(file)));
+        return Optional.of(uploadedResourceRepository.upload(organizationId, eventId, file, getAttributes(file)));
+    }
+
+    /**
+     * Saves several resources in the same scope, in the same transaction: either all of them are saved, or none.
+     *
+     * @param organizationId the organization, or null for the system scope
+     * @param eventId the event, or null for the system and organization scopes
+     */
+    public void saveResources(Integer organizationId, Integer eventId, List<UploadBase64FileModification> files) {
+        for (var file : files) {
+            Optional<Integer> result;
+            if (organizationId == null) {
+                result = saveResource(file);
+            } else if (eventId == null) {
+                result = saveResource(organizationId, file);
+            } else {
+                result = saveResource(organizationId, eventId, file);
+            }
+            result.orElseThrow(() -> new IllegalStateException("cannot save resource " + file.getName()));
+        }
+    }
+
+    /**
+     * Deletes several resources of the same scope, in the same transaction. Names that don't exist are ignored.
+     *
+     * @param organizationId the organization, or null for the system scope
+     * @param eventId the event, or null for the system and organization scopes
+     */
+    public void deleteResources(Integer organizationId, Integer eventId, List<String> names) {
+        for (var name : names) {
+            if (organizationId == null) {
+                deleteResource(name);
+            } else if (eventId == null) {
+                deleteResource(organizationId, name);
+            } else {
+                deleteResource(organizationId, eventId, name);
+            }
+        }
     }
 
     public void deleteResource(String name) {
@@ -136,7 +174,7 @@ public class UploadedResourceManager {
     }
 
     private static Map<String, String> getAttributes(UploadBase64FileModification file) {
-        if (!StringUtils.startsWith(file.getType(), "image/")) {
+        if (!Strings.CI.startsWith(file.getType(), "image/")) {
             return file.getAttributes();
         }
 

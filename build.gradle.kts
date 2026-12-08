@@ -150,6 +150,7 @@ dependencies {
     implementation(libs.openhtmltopdf.core)
     implementation(libs.openhtmltopdf.pdfbox)
     implementation(libs.jfiveparse)
+    implementation(libs.mjml4j)
     implementation(libs.zxing.core)
     implementation(libs.zxing.javase)
     implementation(libs.spring.boot.starter.flyway)

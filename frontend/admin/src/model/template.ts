@@ -21,6 +21,8 @@ export interface TemplateDescriptor {
     // null for documents that are not sent as an email, e.g. PDFs
     recipient: TemplateRecipient | null;
     context: TemplateContext;
+    // true for the multipart e-mails: their HTML version is customized by editing its MJML source
+    html: boolean;
 }
 
 export interface TemplateRecipientInfo {
@@ -128,4 +130,14 @@ export interface UploadedResourceMetadata {
 export interface TemplateOverride {
     metadata: UploadedResourceMetadata;
     content: string;
+}
+
+/**
+ * The preview of an HTML template, rendered with sample data
+ */
+export interface HtmlTemplatePreview {
+    html: string;
+    // the text version generated from the HTML, sent with it, or alone if HTML e-mails are disabled
+    text: string;
+    htmlEnabled: boolean;
 }

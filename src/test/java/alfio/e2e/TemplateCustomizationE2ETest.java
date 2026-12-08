@@ -23,13 +23,15 @@ import java.util.EnumSet;
 
 /**
  * The overridable templates of an event are customized from the "customize templates" page:
- * the test saves an override of the confirmation e-mail for the English locale, checks that
- * it survives a reload of the page, and deletes it again.
+ * the tests save an override for the English locale, check that it survives a reload of the page,
+ * and delete it again. A text e-mail is edited as text, a multipart e-mail as the MJML source of its HTML version.
  */
 class TemplateCustomizationE2ETest extends BaseE2ETest {
 
     // a text template, so that its preview is rendered inline instead of downloaded
-    private static final String TEMPLATE = "CONFIRMATION_EMAIL";
+    private static final String TEMPLATE = "REMINDER_EMAIL";
+    // a multipart e-mail: the editor edits the MJML source of its HTML version
+    private static final String HTML_TEMPLATE = "TICKET_EMAIL";
     private static final String LOCALE = "en";
 
     @Override
@@ -48,6 +50,18 @@ class TemplateCustomizationE2ETest extends BaseE2ETest {
         adminConsole.openTemplateEdit(slug, TEMPLATE);
         adminConsole.verifyTemplateContent(LOCALE, marker);
         // delete the override: the default template is used again
+        adminConsole.deleteTemplateOverride(LOCALE);
+    }
+
+    @Test
+    void customizeEventHtmlTemplate() {
+        var marker = "E2E-HTML-TEMPLATE-" + uniqueId();
+        adminConsole.login();
+        adminConsole.openTemplateEdit(slug, HTML_TEMPLATE);
+        adminConsole.editHtmlTemplateAndSave(HTML_TEMPLATE, LOCALE, marker);
+        // the MJML source must survive a reload of the page
+        adminConsole.openTemplateEdit(slug, HTML_TEMPLATE);
+        adminConsole.verifyTemplateSource(LOCALE, marker);
         adminConsole.deleteTemplateOverride(LOCALE);
     }
 }
