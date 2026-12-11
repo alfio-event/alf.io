@@ -2167,6 +2167,17 @@ class AdminConsole {
         waitForSuccessFeedback(form);
     }
 
+    /**
+     * @return the ids of the controls (setting keys) shown in the given card of the event settings
+     */
+    List<String> eventSettingsInCard(String slug, String cardId) {
+        var form = openSettings(slug);
+        findInShadowRoot(form, "[data-card='" + cardId + "']");
+        return findAllInShadowRoot(form, "[data-card='" + cardId + "'] sl-input, [data-card='" + cardId + "'] sl-select").stream()
+            .map(control -> control.getDomAttribute("id"))
+            .toList();
+    }
+
     String eventSettingValue(String slug, String key) {
         var form = openSettings(slug);
         return String.valueOf(findInShadowRoot(form, "sl-input#" + key).getDomProperty("value"));

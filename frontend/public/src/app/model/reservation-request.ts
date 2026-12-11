@@ -8,6 +8,8 @@ export class ReservationRequest {
 export class TicketReservation {
     ticketCategoryId: number;
     amount: number;
+    // one seat id for each ticket, when the buyers choose their seats
+    seats?: string[];
 }
 
 export class SelectedAdditionalService {

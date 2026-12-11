@@ -186,6 +186,24 @@ To make seat selection mandatory for an event, set the event configuration key `
 
 The reservation API for administrators (`POST /api/v1/admin/event/{slug}/reservation`) follows the same rules: each item of `tickets` accepts a `seats` list, one seat ID for each ticket.
 
+#### Seat picker
+
+In the admin, both settings are in the **Seat selection** card of the event settings. When seat selection is required and `SEAT_PICKER_URL` is set, the event page shows the seat picker of the provider in a frame, above the ticket categories. The address must use https; http is accepted only for `localhost`, to test a picker during development.
+
+The picker sends the chosen seats to the event page with `window.parent.postMessage(message, '*')`. Every message replaces the previous selection:
+
+```javascript
+{
+    type: 'alfio.seat-selection',
+    seats: [
+        { ticketCategoryId: 12, seatId: 'A-1' },
+        { ticketCategoryId: 12, seatId: 'A-2' }
+    ]
+}
+```
+
+The event page ignores a message that does not come from the frame, or from the origin of `SEAT_PICKER_URL`. It also ignores a message that refers to a category that is not on sale, contains the same seat twice, or has more seats than a buyer can take in a category. The number of tickets of each category is the number of its seats. The page sends the seats with the reservation request, which fires `RESERVATION_SEATS_LOCK`.
+
 ### Tax ID validation
 `TAX_ID_NUMBER_VALIDATION`
 

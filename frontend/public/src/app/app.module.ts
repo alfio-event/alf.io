@@ -93,6 +93,7 @@ import {SummaryTableComponent} from './reservation/summary-table/summary-table.c
 import {InvoiceFormComponent} from './reservation/invoice-form/invoice-form.component';
 import {AdditionalServiceComponent} from './additional-service/additional-service.component';
 import {RecaptchaComponent} from './recaptcha/recaptcha.component';
+import {SeatPickerComponent} from './seat-picker/seat-picker.component';
 import {CustomLoader} from './shared/i18n.service';
 import {NotFoundComponent} from './reservation/not-found/not-found.component';
 import {PriceTagComponent} from './price-tag/price-tag.component';
@@ -181,6 +182,7 @@ export function InitUserService(userService: UserService): () => Promise<boolean
         InvoiceFormComponent,
         AdditionalServiceComponent,
         RecaptchaComponent,
+        SeatPickerComponent,
         PriceTagComponent,
         NotFoundComponent,
         TicketQuantitySelectorComponent,

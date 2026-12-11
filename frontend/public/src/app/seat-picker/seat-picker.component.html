@@ -1,0 +1,5 @@
+@if (safePickerUrl) {
+  <iframe #pickerFrame class="seat-picker-frame" id="seat-picker-frame" [src]="safePickerUrl"
+          [title]="'show-event.seat-picker.title' | translate"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+}
