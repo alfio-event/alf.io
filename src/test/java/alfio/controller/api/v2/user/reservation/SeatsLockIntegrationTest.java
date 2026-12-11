@@ -19,7 +19,9 @@ package alfio.controller.api.v2.user.reservation;
 import alfio.TestConfiguration;
 import alfio.config.DataSourceConfiguration;
 import alfio.config.Initializer;
+import alfio.config.authentication.support.APITokenAuthentication;
 import alfio.controller.api.ControllerConfiguration;
+import alfio.controller.api.v1.admin.ReservationApiV1Controller;
 import alfio.extension.ExtensionService;
 import alfio.manager.AdminReservationManager;
 import alfio.manager.EventManager;
@@ -31,6 +33,8 @@ import alfio.manager.system.ConfigurationManager;
 import alfio.manager.user.UserManager;
 import alfio.model.Event;
 import alfio.model.ExtensionLog;
+import alfio.model.api.v1.admin.AttendeesByCategory;
+import alfio.model.api.v1.admin.TicketReservationCreationRequest;
 import alfio.model.PriceContainer;
 import alfio.model.Ticket;
 import alfio.model.TicketCategory;
@@ -40,6 +44,7 @@ import alfio.model.modification.DateTimeModification;
 import alfio.model.modification.TicketCategoryModification;
 import alfio.model.modification.TicketReservationModification;
 import alfio.model.modification.TicketReservationWithOptionalCodeModification;
+import alfio.model.result.ErrorCode;
 import alfio.repository.EventRepository;
 import alfio.repository.ExtensionLogRepository;
 import alfio.repository.TicketRepository;
@@ -49,9 +54,11 @@ import alfio.repository.user.OrganizationRepository;
 import alfio.test.util.AlfioIntegrationTest;
 import alfio.test.util.IntegrationTestUtil;
 import alfio.util.ClockProvider;
+import alfio.util.ErrorsCode;
 import org.apache.commons.lang3.time.DateUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -84,6 +91,7 @@ class SeatsLockIntegrationTest {
     private final AdminReservationManager adminReservationManager;
     private final ConfigurationManager configurationManager;
     private final ExtensionLogRepository extensionLogRepository;
+    private final ReservationApiV1Controller reservationApiV1Controller;
     private String username;
 
     @Autowired
@@ -99,7 +107,9 @@ class SeatsLockIntegrationTest {
                              ExtensionService extensionService,
                              AdminReservationManager adminReservationManager,
                              ConfigurationManager configurationManager,
-                             ExtensionLogRepository extensionLogRepository) {
+                             ExtensionLogRepository extensionLogRepository,
+                             ReservationApiV1Controller reservationApiV1Controller) {
+        this.reservationApiV1Controller = reservationApiV1Controller;
         this.adminReservationManager = adminReservationManager;
         this.configurationManager = configurationManager;
         this.extensionLogRepository = extensionLogRepository;
@@ -116,16 +126,20 @@ class SeatsLockIntegrationTest {
     }
 
     private Event createEvent() {
+        return createEvent("default");
+    }
+
+    private Event createEvent(String... categoryNames) {
         try {
             IntegrationTestUtil.ensureMinimalConfiguration(configurationRepository);
             insertExtension(extensionService, "/seats-lock-extension.js", false, true, "SeatsLock", Stream.of("'RESERVATION_SEATS_LOCK'"));
             var clock = clockProvider.getClock();
-            List<TicketCategoryModification> categories = List.of(
-                new TicketCategoryModification(null, "default", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
+            List<TicketCategoryModification> categories = Stream.of(categoryNames)
+                .map(name -> new TicketCategoryModification(null, name, TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
                     new DateTimeModification(LocalDate.now(clock).minusDays(1), LocalTime.now(clock)),
                     new DateTimeModification(LocalDate.now(clock).plusDays(1), LocalTime.now(clock)),
-                    DESCRIPTION, new BigDecimal("10.00"), false, "", false, null, null, null, null, null, 0, null, null, AlfioMetadata.empty())
-            );
+                    DESCRIPTION, new BigDecimal("10.00"), false, "", false, null, null, null, null, null, 0, null, null, AlfioMetadata.empty()))
+                .toList();
             var eventAndUser = initEvent(categories, organizationRepository, userManager, eventManager, eventRepository, List.of(), Event.EventFormat.IN_PERSON, PriceContainer.VatStatus.INCLUDED);
             username = eventAndUser.getRight();
             return eventAndUser.getLeft();
@@ -210,6 +224,60 @@ class SeatsLockIntegrationTest {
         assertThrows(SeatSelectionRequiredException.class, () -> reserve(event, 1, null));
         var reservationId = reserve(event, 1, List.of("D-1"));
         assertEquals(List.of("D-1"), seatsInReservation(reservationId));
+    }
+
+    @Test
+    void seatsInSeveralCategoriesAreHeldInOneReservation() {
+        var event = createEvent("grandstand", "vip");
+        var categories = ticketCategoryRepository.findAllTicketCategories(event.getId());
+        var request = new ArrayList<TicketReservationWithOptionalCodeModification>();
+        var seatsByCategory = List.of(List.of("G-1", "G-2"), List.of("V-1", "V-2"));
+        for (int i = 0; i < 2; i++) {
+            var line = new TicketReservationModification();
+            line.setTicketCategoryId(categories.get(i).getId());
+            line.setQuantity(2);
+            line.setSeats(seatsByCategory.get(i));
+            request.add(new TicketReservationWithOptionalCodeModification(line, Optional.empty()));
+        }
+        var reservationId = ticketReservationManager.createTicketReservation(event, request, List.of(), DateUtils.addDays(new Date(), 1), Optional.empty(), Locale.ENGLISH, false, null);
+        var seatByCategory = new HashMap<Integer, List<String>>();
+        ticketRepository.findTicketsInReservation(reservationId).stream()
+            .sorted(Comparator.comparing(Ticket::getId))
+            .forEach(ticket -> seatByCategory.computeIfAbsent(ticket.getCategoryId(), _ -> new ArrayList<>())
+                .add(ticketRepository.getTicketMetadata(ticket.getId()).getSeatId().orElseThrow()));
+        assertEquals(seatsByCategory.get(0), seatByCategory.get(categories.get(0).getId()));
+        assertEquals(seatsByCategory.get(1), seatByCategory.get(categories.get(1).getId()));
+    }
+
+    @Test
+    void adminApiValidatesSeatsLikeThePublicFlow() {
+        var event = createEvent();
+        configurationManager.saveAllEventConfiguration(event.getId(), event.getOrganizationId(),
+            List.of(new ConfigurationModification(null, "SEAT_SELECTION_REQUIRED", "true")), owner(username));
+        var categoryId = ticketCategoryRepository.findAllTicketCategories(event.getId()).getFirst().getId();
+
+        var withoutSeats = createWithAdminApi(event, new AttendeesByCategory(categoryId, 1, List.of(), List.of()));
+        assertEquals(400, withoutSeats.getStatusCode().value());
+        assertApiError(withoutSeats.getBody(), ErrorsCode.STEP_1_SEATS_REQUIRED);
+
+        var wrongCount = createWithAdminApi(event, new AttendeesByCategory(categoryId, 2, List.of(), List.of(), List.of("E-1")));
+        assertEquals(400, wrongCount.getStatusCode().value());
+        assertApiError(wrongCount.getBody(), ErrorsCode.STEP_1_INVALID_SEATS);
+
+        var accepted = createWithAdminApi(event, new AttendeesByCategory(categoryId, 2, List.of(), List.of(), List.of("E-1", "E-2")));
+        assertTrue(accepted.getStatusCode().is2xxSuccessful());
+        assertEquals(List.of("E-1", "E-2"), seatsInReservation(Objects.requireNonNull(accepted.getBody()).id()));
+    }
+
+    private ResponseEntity<ReservationApiV1Controller.CreationResponse> createWithAdminApi(Event event, AttendeesByCategory tickets) {
+        var request = new TicketReservationCreationRequest(List.of(tickets), List.of(), null, null, null, "en", null, null);
+        return reservationApiV1Controller.createTicketsReservation(event.getShortName(), request, new APITokenAuthentication(username, null, List.of()));
+    }
+
+    private static void assertApiError(ReservationApiV1Controller.CreationResponse response, String expectedError) {
+        assertNotNull(response);
+        var errors = response.errors().stream().map(ErrorCode::getDescription).toList();
+        assertTrue(errors.contains(expectedError), () -> "expected " + expectedError + ", got " + errors);
     }
 
     @Test

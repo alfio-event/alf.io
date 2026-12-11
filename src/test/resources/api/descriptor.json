@@ -29163,6 +29163,12 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "seats" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "ticketCategoryId" : {
             "type" : "integer",
             "format" : "int32"
@@ -36984,6 +36990,12 @@
           "quantity" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "seats" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
           },
           "ticketCategoryId" : {
             "type" : "integer",

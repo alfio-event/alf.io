@@ -182,6 +182,8 @@ When alf.io accepts the seats, it stores each seat ID in the metadata of its tic
 
 To make seat selection mandatory for an event, set the event configuration key `SEAT_SELECTION_REQUIRED` to `true`. With this setting, alf.io refuses a reservation request without seats with the error `STEP_1_SEATS_REQUIRED`.
 
+The reservation API for administrators (`POST /api/v1/admin/event/{slug}/reservation`) follows the same rules: each item of `tickets` accepts a `seats` list, one seat ID for each ticket.
+
 ### Tax ID validation
 `TAX_ID_NUMBER_VALIDATION`
 

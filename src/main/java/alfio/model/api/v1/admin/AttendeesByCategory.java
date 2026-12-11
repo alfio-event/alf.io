@@ -31,12 +31,23 @@ public class AttendeesByCategory implements ReservationRequest {
     private final List<AttendeeData> attendees;
     // only for backwards compatibility
     private final List<Map<String, String>> metadata;
+    // one seat id for each ticket, when the event uses seat selection
+    private final List<String> seats;
+
+    public AttendeesByCategory(Integer ticketCategoryId,
+                               Integer quantity,
+                               List<AttendeeData> attendees,
+                               List<Map<String, String>> metadata) {
+        this(ticketCategoryId, quantity, attendees, metadata, null);
+    }
 
     @JsonCreator
     public AttendeesByCategory(@JsonProperty("ticketCategoryId") Integer ticketCategoryId,
                                @JsonProperty("quantity") Integer quantity,
                                @JsonProperty("attendees") List<AttendeeData> attendees,
-                               @JsonProperty("metadata") List<Map<String, String>> metadata) {
+                               @JsonProperty("metadata") List<Map<String, String>> metadata,
+                               @JsonProperty("seats") List<String> seats) {
+        this.seats = seats;
         this.ticketCategoryId = ticketCategoryId;
         this.quantity = quantity;
         this.attendees = attendees;
@@ -64,5 +75,13 @@ public class AttendeesByCategory implements ReservationRequest {
     @Override
     public List<Map<String, String>> getMetadata() {
         return metadata;
+    }
+
+    @Override
+    public List<String> getSeats() {
+        if (seats == null) {
+            return List.of();
+        }
+        return seats;
     }
 }

@@ -37,6 +37,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
@@ -157,11 +158,15 @@ public class ReservationApiV1Controller {
             var pair = selected.get();
             return handleReservationCreationErrors(() -> ticketReservationManager.createTicketReservation(event, pair.getLeft(), pair.getRight(), promoCodeDiscount, locale, principal), bindingResult, event.getType())
                 .map(id -> ResponseEntity.ok(postCreate(reservationCreationRequest, id, event, locale)))
-                .orElseGet(() -> ResponseEntity.badRequest().build());
+                .orElseGet(() -> validationErrors(bindingResult));
         } else {
-            return ResponseEntity.badRequest()
-                .body(CreationResponse.error(bindingResult.getAllErrors().stream().map(err -> ErrorCode.custom("invalid."+err.getObjectName(), err.getCode())).collect(toList())));
+            return validationErrors(bindingResult);
         }
+    }
+
+    private static ResponseEntity<CreationResponse> validationErrors(BindingResult bindingResult) {
+        return ResponseEntity.badRequest()
+            .body(CreationResponse.error(bindingResult.getAllErrors().stream().map(err -> ErrorCode.custom("invalid."+err.getObjectName(), err.getCode())).collect(toList())));
     }
 
     @PostMapping("/event/{slug}/reservation/import")

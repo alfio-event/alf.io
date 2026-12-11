@@ -386,6 +386,22 @@ public class TicketReservationManager {
     }
 
     /**
+     * The error code of a seat selection that {@link #createTicketReservation} would refuse, without throwing:
+     * the callers check the request before they create the reservation.
+     */
+    public Optional<String> findSeatSelectionError(Event event, List<TicketReservationWithOptionalCodeModification> list) {
+        try {
+            validateSeatSelection(list);
+            checkSeatSelectionRequired(event, list);
+            return Optional.empty();
+        } catch (InvalidSeatSelectionException e) {
+            return Optional.of(ErrorsCode.STEP_1_INVALID_SEATS);
+        } catch (SeatSelectionRequiredException e) {
+            return Optional.of(ErrorsCode.STEP_1_SEATS_REQUIRED);
+        }
+    }
+
+    /**
      * Checks that every reservation line carries either no seats or exactly one seat for each ticket,
      * and that no seat is requested twice in the same reservation.
      */
