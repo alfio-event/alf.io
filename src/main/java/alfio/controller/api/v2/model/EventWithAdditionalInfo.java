@@ -76,6 +76,8 @@ public class EventWithAdditionalInfo implements DateValidity, ApiPurchaseContext
 
     private final boolean canApplySubscriptions;
 
+    private final SeatSelectionConfiguration seatSelectionConfiguration;
+
     public String getShortName() {
         return event.getShortName();
     }
@@ -248,6 +250,10 @@ public class EventWithAdditionalInfo implements DateValidity, ApiPurchaseContext
     @Override
     public EmbeddingConfiguration getEmbeddingConfiguration() {
         return embeddingConfiguration;
+    }
+
+    public SeatSelectionConfiguration getSeatSelectionConfiguration() {
+        return seatSelectionConfiguration;
     }
 
     @AllArgsConstructor

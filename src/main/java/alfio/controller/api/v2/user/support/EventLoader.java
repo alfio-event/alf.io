@@ -20,6 +20,7 @@ import alfio.controller.api.v2.model.AnalyticsConfiguration;
 import alfio.controller.api.v2.model.EmbeddingConfiguration;
 import alfio.controller.api.v2.model.EventWithAdditionalInfo;
 import alfio.controller.api.v2.model.OfflinePaymentConfiguration;
+import alfio.controller.api.v2.model.SeatSelectionConfiguration;
 import alfio.controller.support.Formatters;
 import alfio.manager.i18n.MessageSourceManager;
 import alfio.manager.system.ConfigurationManager;
@@ -112,13 +113,17 @@ public class EventLoader {
 
                 var offlinePaymentConfiguration = new OfflinePaymentConfiguration(configurationsValues.get(SHOW_ONLY_BASIC_INSTRUCTIONS).getValueAsBooleanOrDefault());
 
+                var seatSelectionConfiguration = new SeatSelectionConfiguration(configurationsValues.get(SEAT_SELECTION_REQUIRED).getValueAsBooleanOrDefault(),
+                    configurationsValues.get(SEAT_PICKER_URL).getValueOrNull());
+
                 return new EventWithAdditionalInfo(event, locationDescriptor.mapUrl(), organization, descriptions,
                     bankAccount, bankAccountOwner,
                     formattedDates.beginDate, formattedDates.beginTime,
                     formattedDates.endDate, formattedDates.endTime,
                     invoicingConf, captchaConf, assignmentConf, promoConf, analyticsConf, offlinePaymentConfiguration,
                     new EmbeddingConfiguration(configurationsValues.get(EMBED_POST_MESSAGE_ORIGIN).getValueOrNull()),
-                    MessageSourceManager.convertPlaceholdersForEachLanguage(i18nOverride), availableTicketsCount, customCss, hasLinkedSubscription);
+                    MessageSourceManager.convertPlaceholdersForEachLanguage(i18nOverride), availableTicketsCount, customCss, hasLinkedSubscription,
+                    seatSelectionConfiguration);
             });
     }
 
