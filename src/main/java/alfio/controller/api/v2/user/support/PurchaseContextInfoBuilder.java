@@ -69,7 +69,9 @@ public class PurchaseContextInfoBuilder {
 
             DISPLAY_TICKETS_LEFT_INDICATOR,
             EVENT_CUSTOM_CSS,
-            EMBED_POST_MESSAGE_ORIGIN
+            EMBED_POST_MESSAGE_ORIGIN,
+            SEAT_SELECTION_REQUIRED,
+            SEAT_PICKER_URL
         ), purchaseContext.getConfigurationLevel());
     }
 
