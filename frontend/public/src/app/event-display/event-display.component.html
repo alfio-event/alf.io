@@ -98,6 +98,16 @@
       <div class="alert alert-warning text-center" role="alert" *ngIf="ticketCategories.length == 0">
         <h3 translate="show-event.sold-out.header"></h3>
       </div>
+      @if (seatSelectionEnabled) {
+        <div class="mb-4">
+          <app-seat-picker [pickerUrl]="event.seatSelectionConfiguration.pickerUrl"
+                           [maxSeatsByCategory]="maxSeatsByCategory"
+                           (seatsSelected)="handleSeatsSelected($event)"></app-seat-picker>
+          @if (selectedSeatIds.length > 0) {
+            <p class="mt-2 mb-0" id="selected-seats">{{'show-event.seat-picker.selected' | translate: {'0': selectedSeatIds.join(', ')} }}</p>
+          }
+        </div>
+      }
       <div *ngFor="let category of ticketCategories;let counter = index" formArrayName="reservation">
         <app-item-card [currentLang]="translate.currentLang" [item]="category" [formGroupName]="''+counter" [parentFormGroup]="reservationFormItem(reservationForm, counter)" [additionalClass]="category.accessRestricted ? 'ticket-category-restricted border-warning shadow-sm ': ''">
           <span class="item-title">
@@ -117,6 +127,7 @@
               <app-ticket-quantity-selector [parentGroup]="reservationFormItem(reservationForm, counter)"
                 [category]="category"
                 [quantityRange]="ticketCategoryAmount[category.id]"
+                [quantityFromSeats]="seatSelectionEnabled"
                 (valueChange)="selectionChange()"
                 (refreshCommand)="handleRefreshCommand()"
                 [refreshInProgress]="refreshInProgress"></app-ticket-quantity-selector>

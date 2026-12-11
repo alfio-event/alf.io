@@ -1,5 +1,10 @@
 <div [formGroup]="parentGroup">
-  @if (category.saleableAndLimitNotReached) {
+  @if (category.saleableAndLimitNotReached && quantityFromSeats) {
+    <div class="text-center">
+      <span class="sr-only" translate="show-event.category.quantity"></span>
+      <span class="fw-bold" [id]="'category-'+category.id+'-qty'">{{parentGroup.get('amount').value}}</span>
+    </div>
+  } @else if (category.saleableAndLimitNotReached) {
     <label class="sr-only" [for]="'category-'+category.id+'-qty'" translate="show-event.category.quantity"></label>
     <select [id]="'category-'+category.id+'-qty'" formControlName="amount" class="form-select" (change)="selectionChanged()">
       @for (qty of quantityRange; track qty) {

@@ -20,6 +20,10 @@ export class TicketQuantitySelectorComponent {
   @Input()
   refreshInProgress: boolean = false;
 
+  // the quantity is the number of seats chosen in the seat picker, and cannot be changed here
+  @Input()
+  quantityFromSeats: boolean = false;
+
   @Output()
   valueChange = new EventEmitter<number>();
 
