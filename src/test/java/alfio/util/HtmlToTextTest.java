@@ -58,8 +58,9 @@ class HtmlToTextTest {
             + "<p><a href=\"mailto:support@example.org\">Write to support@example.org</a></p>"
             + "<p><a href=\"tel:+41441234567\">Call us</a></p>"
             + "<p><a href=\"tel:+41441234567\">+41441234567</a></p>"
-            + "<p><a href=\"#top\">Top</a></p>";
-        assertEquals("Contact support (support@example.org)\n\nWrite to support@example.org\n\nCall us (+41441234567)\n\n+41441234567\n\nTop",
+            + "<p><a href=\"#top\">Top</a></p>"
+            + "<p><a href=\"mailto:sales%ops@example.org\">Sales</a></p>";
+        assertEquals("Contact support (support@example.org)\n\nWrite to support@example.org\n\nCall us (+41441234567)\n\n+41441234567\n\nTop\n\nSales (sales%ops@example.org)",
             HtmlToText.convert(html));
     }
 

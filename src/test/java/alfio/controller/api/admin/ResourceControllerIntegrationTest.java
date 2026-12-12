@@ -236,6 +236,15 @@ class ResourceControllerIntegrationTest {
     }
 
     @Test
+    void anOverrideWithoutItsSourceIsNotReturned() {
+        int organizationId = event.getOrganizationId();
+        int eventId = event.getId();
+        // e.g. the source was deleted after the compiled template was found
+        uploadedResourceManager.saveResource(organizationId, eventId, named(TEMPLATE.getSavedHtmlName(Locale.ENGLISH), "<p>compiled</p>"));
+        assertNull(controller.getOverrides(TEMPLATE, LOCALE, organizationId, eventId, owner).html());
+    }
+
+    @Test
     void theOverridesAreReservedToTheOwners() {
         var otherOwner = principal(owner(createEvent().getRight()));
         int organizationId = event.getOrganizationId();

@@ -22,8 +22,6 @@ import ch.digitalfondue.jfiveparse.Node;
 import ch.digitalfondue.jfiveparse.Text;
 import org.apache.commons.lang3.StringUtils;
 
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -194,8 +192,7 @@ public final class HtmlToText {
         var lowerCase = href.toLowerCase(Locale.ROOT);
         if (lowerCase.startsWith("mailto:")) {
             // the query holds the subject and body of the message, which the reader doesn't need
-            var address = StringUtils.substringBefore(href.substring("mailto:".length()), "?");
-            return URLDecoder.decode(address.replace("+", "%2B"), StandardCharsets.UTF_8);
+            return StringUtils.substringBefore(href.substring("mailto:".length()), "?");
         }
         if (lowerCase.startsWith("tel:")) {
             return href.substring("tel:".length());

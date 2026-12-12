@@ -160,22 +160,25 @@ public class ResourceController {
         checkScopeAccess(organizationId, eventId, principal);
         Locale loc = LocaleUtil.forLanguageTag(locale);
         var text = uploadedResourceManager.findCascadingMetadata(organizationId, eventId, name.getSavedName(loc))
-            .map(metadata -> new TemplateOverride(metadata, contentOf(metadata, metadata.getName())))
+            .flatMap(metadata -> overrideOf(metadata, metadata.getName()))
             .orElse(null);
         TemplateOverride html = null;
         if (name.isMultipart()) {
             // sending reads the compiled template: its MJML source is in the same scope
             html = uploadedResourceManager.findCascadingMetadata(organizationId, eventId, name.getSavedHtmlName(loc))
-                .map(compiled -> new TemplateOverride(compiled, contentOf(compiled, name.getSavedMjmlName(loc))))
+                .flatMap(compiled -> overrideOf(compiled, name.getSavedMjmlName(loc)))
                 .orElse(null);
         }
         return new TemplateOverrides(html, text);
     }
 
-    private String contentOf(UploadedResource scope, String resourceName) {
+    /**
+     * The override found in the scope of the given metadata. Empty if its content is gone, e.g. deleted after
+     * the metadata was read: the editor then starts from the default, as if the override had never existed.
+     */
+    private Optional<TemplateOverride> overrideOf(UploadedResource scope, String resourceName) {
         return uploadedResourceManager.findContent(scope.getOrganizationId(), scope.getEventId(), resourceName)
-            .map(content -> new String(content, StandardCharsets.UTF_8))
-            .orElse("");
+            .map(content -> new TemplateOverride(scope, new String(content, StandardCharsets.UTF_8)));
     }
 
     @PostMapping("/overridable-template/{name}/{locale}/html-override")
