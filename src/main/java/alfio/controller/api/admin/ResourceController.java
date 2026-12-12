@@ -65,6 +65,7 @@ public class ResourceController {
 
     private static final Logger log = LoggerFactory.getLogger(ResourceController.class);
     private static final String TIMEZONE = "Europe/Zurich";
+    public static final String LOCALHOST = "http://localhost";
     private final UploadedResourceManager uploadedResourceManager;
     private final EventRepository eventRepository;
     private final MessageSourceManager messageSourceManager;
@@ -127,11 +128,6 @@ public class ResourceController {
         response.getWriter().print(TemplateManager.translate(template, loc, messageSourceManager.getRootMessageSource()));
     }
 
-    /**
-     * Saves the HTML override of a multipart template: the MJML source, for the editor, and the HTML Mustache template
-     * compiled from it, which is used to send the e-mails. Without organizationId the override is saved for the system,
-     * without eventId for the organization.
-     */
     /**
      * An override of a template, as the editor shows it: the metadata says the scope it was saved in
      */
@@ -377,8 +373,8 @@ public class ResourceController {
             checkAccess(organizationId, principal);
             var zoneId = ZoneId.of(TIMEZONE);
             event = new Event(-1, Event.EventFormat.IN_PERSON, "TEST", "TEST", "TEST", "0", "0", ZonedDateTime.now(clockProvider.withZone(zoneId)),
-                ZonedDateTime.now(clockProvider.withZone(zoneId)), TIMEZONE, "http://localhost", "http://localhost", null,
-                "http://localhost", null, null, "CHF", BigDecimal.TEN, null, "42", organizationId,
+                ZonedDateTime.now(clockProvider.withZone(zoneId)), TIMEZONE, LOCALHOST, LOCALHOST, null,
+                LOCALHOST, null, null, "CHF", BigDecimal.TEN, null, "42", organizationId,
                 ContentLanguage.ALL_LANGUAGES_IDENTIFIER, 0, PriceContainer.VatStatus.NONE, "1", Event.Status.PUBLIC);
         }
         return event;
