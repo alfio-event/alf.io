@@ -85,6 +85,16 @@ public interface UploadedResourceRepository {
     @Query("delete from resource_event where name = :name and organization_id_fk = :organizationId and event_id_fk = :eventId")
     int delete(@Bind("organizationId") int organizationId, @Bind("eventId") int eventId, @Bind("name") String name);
 
+    // several resources in one statement: a concurrent upload cannot interleave between them
+    @Query("delete from resource_global where name in (:names)")
+    int deleteAll(@Bind("names") List<String> names);
+
+    @Query("delete from resource_organizer where name in (:names) and organization_id_fk = :organizationId")
+    int deleteAll(@Bind("organizationId") int organizationId, @Bind("names") List<String> names);
+
+    @Query("delete from resource_event where name in (:names) and organization_id_fk = :organizationId and event_id_fk = :eventId")
+    int deleteAll(@Bind("organizationId") int organizationId, @Bind("eventId") int eventId, @Bind("names") List<String> names);
+
 
     Function<OutputStream, RowCallbackHandler> OUTPUT_CONTENT = out -> rs -> {
             try (InputStream is = rs.getBinaryStream("content")) {

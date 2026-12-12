@@ -301,9 +301,9 @@ public enum TemplateResource {
     /**
      * The name, description, recipient and context of an overridable template, as returned by the admin API.
      */
-    public record Descriptor(String name, String description, Recipient recipient, Context context) {
+    public record Descriptor(String name, String description, Recipient recipient, Context context, boolean html) {
         public Descriptor(TemplateResource resource) {
-            this(resource.name(), resource.getDescription(), resource.getRecipient(), resource.getContext());
+            this(resource.name(), resource.getDescription(), resource.getRecipient(), resource.getContext(), resource.isMultipart());
         }
     }
 
@@ -314,6 +314,9 @@ public enum TemplateResource {
     private static final String PLAIN_TEMPLATE_SUFFIX = "-txt.ms";
 
     private static final String HTML_TEMPLATE_SUFFIX = "-html.ms";
+    private static final String MJML_TEMPLATE_SUFFIX = "-html.mjml";
+    private static final String TEMPLATES_PATH = "/alfio/templates/";
+    private static final String MJML_PATH = "/alfio/mjml/";
     private static final String TICKET_KEY = "ticket";
     private static final String RESERVATION_ID = "reservationId";
     private static final String RESERVATION_ID_VALUE = "597e7e7b-c514-4dcb-be8c-46cf7fe2c36e";
@@ -381,6 +384,28 @@ public enum TemplateResource {
         return name() + "_" + locale.getLanguage() + ".ms";
     }
 
+    /**
+     * The name of the HTML override of a multipart template, compiled from MJML, e.g. "TICKET_EMAIL_en-html.ms"
+     */
+    public String getSavedHtmlName(Locale locale) {
+        return name() + "_" + locale.getLanguage() + HTML_TEMPLATE_SUFFIX;
+    }
+
+    /**
+     * The name of the MJML source of the HTML override, e.g. "TICKET_EMAIL_en-html.mjml". Only the editor reads it.
+     */
+    public String getSavedMjmlName(Locale locale) {
+        return name() + "_" + locale.getLanguage() + MJML_TEMPLATE_SUFFIX;
+    }
+
+    /**
+     * Whether the given resource name is one of the two files of an HTML override.
+     * They are written only together, after the template has been compiled and checked.
+     */
+    public static boolean isHtmlOverrideFile(String resourceName) {
+        return resourceName != null && (resourceName.endsWith(HTML_TEMPLATE_SUFFIX) || resourceName.endsWith(MJML_TEMPLATE_SUFFIX));
+    }
+
     public boolean overridable() {
         return overridable;
     }
@@ -391,6 +416,16 @@ public enum TemplateResource {
 
     public String htmlClassPath() {
     	return isMultipart() ? classPathUrl + HTML_TEMPLATE_SUFFIX : null;
+    }
+
+    /**
+     * The MJML source of the HTML version of a multipart template, from which the build generates {@link #htmlClassPath()}
+     */
+    public String mjmlClassPath() {
+        if (!isMultipart()) {
+            return null;
+        }
+        return classPathUrl.replace(TEMPLATES_PATH, MJML_PATH) + MJML_TEMPLATE_SUFFIX;
     }
 
     public boolean isMultipart() {
@@ -569,7 +604,7 @@ public enum TemplateResource {
     public static Map<String, Object> prepareModelForOfflineReservationExpiringEmailForOrganizer(Event event, List<TicketReservationInfo> reservations, String baseUrl) {
         Map<String, Object> model = new HashMap<>();
         model.put(EVENT_NAME, event.getDisplayName());
-        model.put("ticketReservations", reservations.stream().map(r -> new TicketReservationWithZonedExpiringDate(r, event)).collect(Collectors.toList()));
+        model.put("ticketReservations", reservations.stream().map(r -> new TicketReservationWithZonedExpiringDate(r, event)).toList());
         model.put(BASE_URL, baseUrl);
         model.put("eventShortName", event.getShortName());
         return model;
@@ -677,7 +712,7 @@ public enum TemplateResource {
                 data.put("amount", MonetaryUtil.centsToUnit(asi.getFinalPriceCts(), asi.getCurrencyCode()).toString() + event.getCurrency());
                 data.put("id", asi.getId());
                 return data;
-            }).collect(Collectors.toList()));
+            }).toList());
         return model;
     }
 

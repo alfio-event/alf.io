@@ -19,7 +19,7 @@ package alfio.manager;
 import alfio.model.UploadedResource;
 import alfio.model.modification.UploadBase64FileModification;
 import alfio.repository.UploadedResourceRepository;
-import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -92,7 +92,7 @@ public class UploadedResourceManager {
             uploadedResourceRepository.delete(file.getName());
         }
 
-        return Optional.ofNullable(uploadedResourceRepository.upload(null, null, file, getAttributes(file)));
+        return Optional.of(uploadedResourceRepository.upload(null, null, file, getAttributes(file)));
     }
 
     public Optional<Integer> saveResource(int organizationId, UploadBase64FileModification file) {
@@ -100,7 +100,7 @@ public class UploadedResourceManager {
             uploadedResourceRepository.delete(organizationId, file.getName());
         }
 
-        return Optional.ofNullable(uploadedResourceRepository.upload(organizationId, null, file, getAttributes(file)));
+        return Optional.of(uploadedResourceRepository.upload(organizationId, null, file, getAttributes(file)));
     }
 
     public Optional<Integer> saveResource(int organizationId, int eventId, UploadBase64FileModification file) {
@@ -108,7 +108,44 @@ public class UploadedResourceManager {
             uploadedResourceRepository.delete(organizationId, eventId, file.getName());
         }
 
-        return Optional.ofNullable(uploadedResourceRepository.upload(organizationId, eventId, file, getAttributes(file)));
+        return Optional.of(uploadedResourceRepository.upload(organizationId, eventId, file, getAttributes(file)));
+    }
+
+    /**
+     * Saves several resources in the same scope, in the same transaction: either all of them are saved, or none.
+     *
+     * @param organizationId the organization, or null for the system scope
+     * @param eventId the event, or null for the system and organization scopes
+     */
+    public void saveResources(Integer organizationId, Integer eventId, List<UploadBase64FileModification> files) {
+        for (var file : files) {
+            Optional<Integer> result;
+            if (organizationId == null) {
+                result = saveResource(file);
+            } else if (eventId == null) {
+                result = saveResource(organizationId, file);
+            } else {
+                result = saveResource(organizationId, eventId, file);
+            }
+            result.orElseThrow(() -> new IllegalStateException("cannot save resource " + file.getName()));
+        }
+    }
+
+    /**
+     * Deletes several resources of the same scope with a single statement, so that a concurrent save
+     * cannot leave only some of them behind. Names that don't exist are ignored.
+     *
+     * @param organizationId the organization, or null for the system scope
+     * @param eventId the event, or null for the system and organization scopes
+     */
+    public void deleteResources(Integer organizationId, Integer eventId, List<String> names) {
+        if (organizationId == null) {
+            uploadedResourceRepository.deleteAll(names);
+        } else if (eventId == null) {
+            uploadedResourceRepository.deleteAll(organizationId, names);
+        } else {
+            uploadedResourceRepository.deleteAll(organizationId, eventId, names);
+        }
     }
 
     public void deleteResource(String name) {
@@ -136,7 +173,7 @@ public class UploadedResourceManager {
     }
 
     private static Map<String, String> getAttributes(UploadBase64FileModification file) {
-        if (!StringUtils.startsWith(file.getType(), "image/")) {
+        if (!Strings.CI.startsWith(file.getType(), "image/")) {
             return file.getAttributes();
         }
 
@@ -150,6 +187,53 @@ public class UploadedResourceManager {
             log.error("error while processing image: ", e);
             return file.getAttributes();
         }
+    }
+
+    /**
+     * The metadata of the resource that {@link #findCascading(int, Integer, String)} would read:
+     * the event's, else the organization's, else the system's.
+     *
+     * @param organizationId the organization, or null to look at the system scope only
+     * @param eventId the event, or null to start from the organization
+     */
+    public Optional<UploadedResource> findCascadingMetadata(Integer organizationId, Integer eventId, String name) {
+        if (organizationId != null && eventId != null && hasResource(organizationId, eventId, name)) {
+            return Optional.of(get(organizationId, eventId, name));
+        }
+        if (organizationId != null && hasResource(organizationId, name)) {
+            return Optional.of(get(organizationId, name));
+        }
+        if (hasResource(name)) {
+            return Optional.of(get(name));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The content of a resource of exactly the given scope, with no cascading
+     *
+     * @param organizationId the organization, or null for the system scope
+     * @param eventId the event, or null for the system and organization scopes
+     */
+    public Optional<byte[]> findContent(Integer organizationId, Integer eventId, String name) {
+        var out = new ByteArrayOutputStream();
+        if (organizationId == null) {
+            if (!hasResource(name)) {
+                return Optional.empty();
+            }
+            outputResource(name, out);
+        } else if (eventId == null) {
+            if (!hasResource(organizationId, name)) {
+                return Optional.empty();
+            }
+            outputResource(organizationId, name, out);
+        } else {
+            if (!hasResource(organizationId, eventId, name)) {
+                return Optional.empty();
+            }
+            outputResource(organizationId, eventId, name, out);
+        }
+        return Optional.of(out.toByteArray());
     }
 
     public Optional<byte[]> findCascading(int organizationId, Integer eventId, String savedName) {

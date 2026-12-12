@@ -50,6 +50,7 @@ import static org.apache.commons.lang3.StringUtils.isNotBlank;
 @AllArgsConstructor
 public class CustomMessageManager {
 
+    private static final String TICKET_KEY = "ticket";
     private final TemplateManager templateManager;
     private final EventManager eventManager;
     private final TicketRepository ticketRepository;
@@ -136,7 +137,7 @@ public class CustomMessageManager {
                 model.addAttribute("reservationID", ticketReservationManager.getShortReservationID(params.event, t.getTicketsReservationId()));
                 model.addAttribute("ticketURL", ReservationUtil.ticketUpdateUrl(params.event, t, configurationManager));
                 model.addAttribute("ticketID", t.getPublicUuid().toString());
-                model.addAttribute("ticket", t);
+                model.addAttribute(TICKET_KEY, t);
                 return Triple.of(t, t.getEmail(), model);
             })
             .forEach(triple -> {
@@ -205,7 +206,8 @@ public class CustomMessageManager {
 
     /**
      * Renders the HTML version of the e-mail, as the attendees would receive it, using the already rendered preview text.
-     * Locales whose message would be sent as plain text (HTML e-mails disabled or overridden template) are omitted.
+     * Locales whose message would be sent as plain text (HTML e-mails disabled, or a customized text version without an
+     * HTML override) are omitted.
      *
      * @return the rendered HTML, by locale
      */
@@ -221,7 +223,7 @@ public class CustomMessageManager {
             boolean walletAllowed = m.isAttachTicket() && !event.isOnline();
             Map<String, Object> templateModel = new HashMap<>();
             // the wallet links refer to the ticket, which is available only when sending the actual message
-            templateModel.put("ticket", Map.of("publicUuid", "TICKETID"));
+            templateModel.put(TICKET_KEY, Map.of("publicUuid", "TICKETID"));
             addTemplateAttributes(templateModel, event, baseUrl, m.getTextExample(),
                 googleWalletEnabled && walletAllowed, appleWalletEnabled && walletAllowed);
             var htmlPart = templateManager.renderTemplate(event, TemplateResource.CUSTOM_MESSAGE, templateModel, m.getLocale()).getHtmlPart();
@@ -260,7 +262,7 @@ public class CustomMessageManager {
 
     private static Map<String, String> getModelForTicket(Ticket ticket, TicketReservation reservation, TicketCategory ticketCategory, Organization organization) {
         Map<String, String> model = new HashMap<>();
-        model.put("ticket", Json.toJson(ticket));
+        model.put(TICKET_KEY, Json.toJson(ticket));
         model.put("ticketCategory", Json.toJson(ticketCategory));
         model.put("reservationId", reservation.getId());
         model.put("organizationId", Integer.toString(organization.getId()));

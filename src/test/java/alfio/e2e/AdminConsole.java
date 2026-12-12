@@ -46,6 +46,7 @@ import static alfio.e2e.E2EUtils.*;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openqa.selenium.support.ui.ExpectedConditions.*;
 
@@ -381,6 +382,70 @@ class AdminConsole {
         clickWithJs(driver, findInShadowRoot(edit, panel + " sl-button[data-action='save']"));
         // after the save the data is reloaded: the tab shows that the locale has a customized version
         wait.until(_ -> findInShadowRoot(edit, "sl-tab[panel='" + locale + "'] .override-badge") != null);
+    }
+
+    /**
+     * In the editor of an HTML template, adds a section with a marker to the MJML source of the given locale,
+     * previews the HTML and the text version generated from it, and saves the override.
+     * Waits until the locale tab shows the "customized" badge.
+     */
+    void editHtmlTemplateAndSave(String template, String locale, String marker) {
+        var edit = wait.until(presenceOfElementLocated(By.tagName("alfio-template-edit")));
+        var panel = "sl-tab-panel[name='" + locale + "']";
+        var codeEditor = wait.until(_ -> findInShadowRoot(edit, panel + " alfio-code-editor"));
+        wait.until(_ -> editorSource(codeEditor).contains("<mj-body"));
+        // the marker goes in a new section at the beginning of the body, so that it is rendered
+        ((JavascriptExecutor) driver).executeScript(
+            "arguments[0].value = arguments[0].value.replace(/<mj-body([^>]*)>/, '<mj-body$1><mj-section><mj-column><mj-text>' + arguments[1] + '</mj-text></mj-column></mj-section>');",
+            codeEditor, marker);
+        wait.until(_ -> editorSource(codeEditor).contains(marker));
+        // for event templates, Save is enabled only after a successful preview
+        clickWithJs(driver, findInShadowRoot(edit, panel + " sl-button[data-action='preview']"));
+        var htmlPreview = wait.until(_ -> findInShadowRoot(edit, panel + " iframe.html-preview"));
+        wait.until(_ -> Objects.toString(htmlPreview.getDomProperty("srcdoc"), "").contains(marker));
+        clickWithJs(driver, findInShadowRoot(edit, panel + " sl-radio-button[value='text']"));
+        var textPreview = wait.until(_ -> findInShadowRoot(edit, panel + " pre.text-preview"));
+        wait.until(_ -> textPreview.getText().contains(marker));
+        LOGGER.info("saving an HTML override of {} ({}) with marker {}", template, locale, marker);
+        clickWithJs(driver, findInShadowRoot(edit, panel + " sl-button[data-action='save']"));
+        wait.until(_ -> findInShadowRoot(edit, "sl-tab[panel='" + locale + "'] .override-badge") != null);
+    }
+
+    /**
+     * Adds a script to the MJML source: the preview must report it and Save must stay disabled. Reset restores the source.
+     */
+    void verifyUnsafeHtmlTemplateIsRejected(String locale) {
+        var edit = wait.until(presenceOfElementLocated(By.tagName("alfio-template-edit")));
+        var panel = "sl-tab-panel[name='" + locale + "']";
+        var codeEditor = wait.until(_ -> findInShadowRoot(edit, panel + " alfio-code-editor"));
+        wait.until(_ -> editorSource(codeEditor).contains("<mj-body"));
+        ((JavascriptExecutor) driver).executeScript(
+            "arguments[0].value = arguments[0].value.replace(/<mj-body([^>]*)>/, '<mj-body$1><mj-raw><script>alert(1)</script></mj-raw>');",
+            codeEditor);
+        wait.until(_ -> editorSource(codeEditor).contains("<script>"));
+        clickWithJs(driver, findInShadowRoot(edit, panel + " sl-button[data-action='preview']"));
+        var error = wait.until(_ -> findInShadowRoot(edit, panel + " sl-alert.error-alert"));
+        wait.until(_ -> error.getText().contains("<script>"));
+        var save = findInShadowRoot(edit, panel + " sl-button[data-action='save']");
+        assertNotNull(save.getDomAttribute("disabled"), "Save must stay disabled after a failed preview");
+        clickWithJs(driver, findInShadowRoot(edit, panel + " sl-button[data-action='reset']"));
+        wait.until(_ -> !editorSource(codeEditor).contains("<script>"));
+    }
+
+    /**
+     * Checks that the source in the editor of the given locale contains the marker, e.g. after a reload.
+     * Unlike {@link #verifyTemplateContent}, it reads the whole source, not only the lines that CodeMirror displays.
+     */
+    void verifyTemplateSource(String locale, String marker) {
+        var edit = wait.until(presenceOfElementLocated(By.tagName("alfio-template-edit")));
+        var codeEditor = wait.until(_ -> findInShadowRoot(edit, "sl-tab-panel[name='" + locale + "'] alfio-code-editor"));
+        new WebDriverWait(driver, Duration.ofSeconds(30))
+            .withMessage(() -> "the source of locale " + locale + " does not contain " + marker)
+            .until(_ -> editorSource(codeEditor).contains(marker));
+    }
+
+    private String editorSource(WebElement codeEditor) {
+        return Objects.toString(((JavascriptExecutor) driver).executeScript("return arguments[0].value;", codeEditor), "");
     }
 
     /**
