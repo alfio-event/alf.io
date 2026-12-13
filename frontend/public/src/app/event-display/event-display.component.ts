@@ -384,6 +384,9 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
       return;
     }
     const items = this.reservationForm.get('reservation') as UntypedFormArray;
+    // a category can disappear when the categories are reloaded (e.g. an access code is removed): drop its seats
+    const categoryIds = new Set(items.controls.map(item => item.get('ticketCategoryId').value));
+    this.selectedSeats = new Map(Array.from(this.selectedSeats).filter(([categoryId]) => categoryIds.has(categoryId)));
     items.controls.forEach(item => {
       const seats = this.selectedSeats.get(item.get('ticketCategoryId').value) ?? [];
       item.get('amount').setValue(seats.length);

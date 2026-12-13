@@ -64,7 +64,8 @@ class SeatSelectionE2ETest extends BaseE2ETest {
         </html>
         """;
 
-    // holds every seat: stands in for the extension of the seating provider
+    // holds every seat of one event (the %s placeholder): stands in for the extension of the seating provider.
+    // For any other event it returns null, so it holds no seats there
     private static final String SEATS_LOCK_SCRIPT = """
         function getScriptMetadata() {
             return {
@@ -75,6 +76,9 @@ class SeatSelectionE2ETest extends BaseE2ETest {
         }
 
         function executeScript(scriptEvent) {
+            if (String(event.getShortName()) !== '%s') {
+                return null;
+            }
             return { locked: true };
         }
         """;
@@ -122,7 +126,7 @@ class SeatSelectionE2ETest extends BaseE2ETest {
         Assumptions.assumeTrue(adminConsole.isAdmin(), "managing extensions requires an administrator");
         var extension = "e2eseats" + uniqueId();
         try {
-            adminConsole.createExtension(extension, SEATS_LOCK_SCRIPT);
+            adminConsole.createExtension(extension, SEATS_LOCK_SCRIPT.formatted(slug));
             adminConsole.logout();
 
             reservationFlow.openEventPage();
@@ -131,7 +135,7 @@ class SeatSelectionE2ETest extends BaseE2ETest {
             assertEquals("1", reservationFlow.quantityFromSeats(categoryId));
             reservationFlow.continueToReservation();
         } finally {
-            // the extension holds the seats of every event: remove it, without hiding the original failure
+            // remove the extension, without hiding the original failure
             try {
                 adminConsole.login();
                 adminConsole.deleteExtensionIfPresent(extension);
@@ -157,8 +161,9 @@ class SeatSelectionE2ETest extends BaseE2ETest {
         adminConsole.login();
         assertEquals(List.of("SEAT_SELECTION_REQUIRED", "SEAT_PICKER_URL"), adminConsole.eventSettingsInCard(slug, "seat-selection"),
             "the event settings should show the seat selection in its own card");
-        adminConsole.saveEventYesNoSetting(slug, "SEAT_SELECTION_REQUIRED", "true");
+        // the form refuses seat selection without a picker address: save the address first
         adminConsole.saveEventSetting(slug, "SEAT_PICKER_URL", pickerUrl);
+        adminConsole.saveEventYesNoSetting(slug, "SEAT_SELECTION_REQUIRED", "true");
         adminConsole.logout();
         return categoryId;
     }

@@ -45,7 +45,10 @@ class SeatSelectionConfigurationTest {
         "data:text/html,<p>picker</p>",
         "//seats.example.org/picker",
         "seats.example.org/picker",
-        "https://"
+        "https://",
+        "https://seats.example.org:99999/picker",
+        "https://seats.example.org:0/picker",
+        "https://user:secret@seats.example.org/picker"
     })
     void refusesOtherAddresses(String url) {
         assertFalse(SeatSelectionConfiguration.isValidPickerUrl(url));
@@ -61,6 +64,13 @@ class SeatSelectionConfigurationTest {
         var notRequired = new SeatSelectionConfiguration(false, url);
         assertFalse(notRequired.isEnabled());
         assertNull(notRequired.getPickerUrl());
+    }
+
+    @Test
+    void internationalizedHostIsConvertedToAscii() {
+        var configuration = new SeatSelectionConfiguration(true, "https://bücher.example:8443/picker?event=1");
+        assertTrue(configuration.isEnabled());
+        assertEquals("https://xn--bcher-kva.example:8443/picker?event=1", configuration.getPickerUrl());
     }
 
     @Test
