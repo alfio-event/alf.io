@@ -1381,12 +1381,23 @@ export class SettingsForm extends LitElement {
         `;
     }
 
+    // with seat selection on, the event page needs a picker address, set at this level or inherited
+    private pickerUrlMissing(data: LoadedSettings, value: unknown): string | undefined {
+        const own = String(this.#form.api.getFieldValue('settings.SEAT_SELECTION_REQUIRED') ?? '');
+        const required = own !== '' ? own === 'true' : data.inherited['SEAT_SELECTION_REQUIRED']?.value === 'true';
+        const url = String(value ?? '').trim() || (data.inherited['SEAT_PICKER_URL']?.value ?? '');
+        return required && url === '' ? t('admin.settings.seat-selection.picker-url-required') : undefined;
+    }
+
     private renderSetting(data: LoadedSettings, setting: ConfigurationSetting): TemplateResult {
-        let validators = undefined;
+        let validators: (ReturnType<typeof validateWith> & {onChangeListenTo?: FieldName[]}) | undefined = undefined;
         if (JSON_SETTINGS.has(setting.key)) {
             validators = validateWith(validJson);
         } else if (setting.key === 'SEAT_PICKER_URL') {
-            validators = validateWith(validSeatPickerUrl);
+            validators = {
+                ...validateWith((value) => validSeatPickerUrl(value) ?? this.pickerUrlMissing(data, value)),
+                onChangeListenTo: ['settings.SEAT_SELECTION_REQUIRED' as FieldName],
+            };
         }
         const inherited = data.inherited[setting.key];
         const inheritedValue = inherited?.value ?? undefined;

@@ -65,7 +65,7 @@ export function parseSeatSelection(data: unknown, maxSeatsByCategory: Map<number
     if (typeof ticketCategoryId !== 'number' || !maxSeatsByCategory.has(ticketCategoryId)) {
       return null;
     }
-    if (typeof seatId !== 'string' || seatId.trim() === '' || seatId.length > 255 || seatIds.has(seatId)) {
+    if (typeof seatId !== 'string' || seatId.trim() === '' || seatIds.has(seatId)) {
       return null;
     }
     const count = (countByCategory.get(ticketCategoryId) ?? 0) + 1;
