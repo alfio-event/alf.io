@@ -17,14 +17,17 @@
 package alfio.manager;
 
 import alfio.manager.support.reservation.InvalidSeatSelectionException;
+import alfio.manager.support.reservation.SeatsNotAvailableException;
 import alfio.model.modification.TicketReservationModification;
 import alfio.model.modification.TicketReservationWithOptionalCodeModification;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class SeatSelectionValidationTest {
@@ -60,5 +63,11 @@ class SeatSelectionValidationTest {
     @Test
     void rejectsTheSameSeatAcrossLines() {
         assertThrows(InvalidSeatSelectionException.class, () -> TicketReservationManager.validateSeatSelection(List.of(line(1, 1, List.of("A-1")), line(2, 1, List.of("A-1")))));
+    }
+
+    @Test
+    void nullEntriesFromTheProviderAreIgnored() {
+        var exception = new SeatsNotAvailableException(Arrays.asList("A-1", null));
+        assertEquals(List.of("A-1"), exception.getUnavailableSeats());
     }
 }

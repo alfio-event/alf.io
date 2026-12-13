@@ -148,9 +148,11 @@ Fired **synchronously** when a reservation needs to be validated. No result expe
 
 Fired **synchronously** when a reservation request carries seats, after alf.io has assigned the tickets and before it returns the reservation ID. The script asks the external seating provider to hold the seats until the reservation expires. A request without seats does not fire this event.
 
-Expected result is [`SeatsLockResult`](https://github.com/alfio-event/alf.io/blob/main/src/main/java/alfio/model/extension/SeatsLockResult.java). To accept the seats, return `{ locked: true }`. To refuse them, return `{ locked: false, unavailableSeats: [...] }` with the IDs of the seats that are already taken. In that case, alf.io refuses the reservation with the error `STEP_1_SEATS_NOT_AVAILABLE`. If the script throws an error or returns `null`, or if no script handles the event, alf.io refuses the reservation as well.
+Expected result is [`SeatsLockResult`](https://github.com/alfio-event/alf.io/blob/main/src/main/java/alfio/model/extension/SeatsLockResult.java). To accept the seats, return `{ locked: true }`. To refuse them, return `{ locked: false, unavailableSeats: [...] }` with the IDs of the seats that are already taken. In that case, alf.io refuses the reservation with the error `STEP_1_SEATS_NOT_AVAILABLE`. If the script throws an error or returns `null`, or if no script handles the event, alf.io refuses the reservation as well. If several scripts handle the event, each one receives the same payload, and alf.io refuses the reservation when any of them refuses the seats.
 
 When alf.io accepts the seats, it stores each seat ID in the metadata of its ticket. Use `RESERVATION_EXPIRED`, `RESERVATION_CANCELLED` and `TICKET_CANCELLED` to release the seats, and `RESERVATION_CONFIRMED` to mark them as sold.
+
+The `expiration` field is the expiration known when the reservation is created. alf.io can extend a reservation later, for example after a failed payment (`RESERVATION_MIN_TIMEOUT_AFTER_FAILED_PAYMENT`). Release the seats on the events above rather than on a timer set to `expiration`. If the provider needs a timer as a safety net, make it longer than the longest extension configured for the event.
 <div class="table-responsive table-hover">
     <table class="table table-sm td-initial">
         <thead>

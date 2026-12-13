@@ -36,6 +36,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
@@ -158,7 +159,11 @@ public class ReservationApiV1Controller {
             var pair = selected.get();
             return handleReservationCreationErrors(() -> ticketReservationManager.createTicketReservation(event, pair.getLeft(), pair.getRight(), promoCodeDiscount, locale, principal), bindingResult, event.getType())
                 .map(id -> ResponseEntity.ok(postCreate(reservationCreationRequest, id, event, locale)))
-                .orElseGet(() -> validationErrors(bindingResult));
+                .orElseGet(() -> {
+                    // the failed creation already marked the transaction for rollback: roll it back without an UnexpectedRollbackException
+                    TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                    return validationErrors(bindingResult);
+                });
         } else {
             return validationErrors(bindingResult);
         }

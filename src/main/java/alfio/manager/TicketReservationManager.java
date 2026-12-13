@@ -394,9 +394,9 @@ public class TicketReservationManager {
             validateSeatSelection(list);
             checkSeatSelectionRequired(event, list);
             return Optional.empty();
-        } catch (InvalidSeatSelectionException e) {
+        } catch (InvalidSeatSelectionException _) {
             return Optional.of(ErrorsCode.STEP_1_INVALID_SEATS);
-        } catch (SeatSelectionRequiredException e) {
+        } catch (SeatSelectionRequiredException _) {
             return Optional.of(ErrorsCode.STEP_1_SEATS_REQUIRED);
         }
     }

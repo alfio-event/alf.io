@@ -17,6 +17,7 @@
 package alfio.manager.support.reservation;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Thrown when the requested seats cannot be held for a reservation,
@@ -28,7 +29,7 @@ public class SeatsNotAvailableException extends RuntimeException {
 
     public SeatsNotAvailableException(List<String> unavailableSeats) {
         super("Seats not available: " + unavailableSeats);
-        this.unavailableSeats = List.copyOf(unavailableSeats);
+        this.unavailableSeats = unavailableSeats == null ? List.of() : unavailableSeats.stream().filter(Objects::nonNull).toList();
     }
 
     public List<String> getUnavailableSeats() {

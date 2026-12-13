@@ -230,11 +230,11 @@ public class ReservationUtil {
                 log.error("cannot acquire subscription", nete);
                 bindingResult.reject("show-subscription.sold-out.message");
             }
-        } catch (SeatsNotAvailableException seatsNotAvailable) {
+        } catch (SeatsNotAvailableException _) {
             bindingResult.reject(ErrorsCode.STEP_1_SEATS_NOT_AVAILABLE);
-        } catch (InvalidSeatSelectionException invalidSeats) {
+        } catch (InvalidSeatSelectionException _) {
             bindingResult.reject(ErrorsCode.STEP_1_INVALID_SEATS);
-        } catch (SeatSelectionRequiredException seatsRequired) {
+        } catch (SeatSelectionRequiredException _) {
             bindingResult.reject(ErrorsCode.STEP_1_SEATS_REQUIRED);
         } catch (MissingSpecialPriceTokenException missing) {
             bindingResult.reject(ErrorsCode.STEP_1_ACCESS_RESTRICTED);

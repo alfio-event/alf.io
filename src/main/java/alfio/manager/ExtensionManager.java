@@ -557,14 +557,31 @@ public class ExtensionManager {
                 "seatId", seat.seatId()))
             .toList());
         try {
-            return Optional.ofNullable(syncCall(ExtensionEvent.RESERVATION_SEATS_LOCK, event, payload, SeatsLockResult.class, false));
-        } catch (IllegalStateException ex) {
+            var results = extensionService.executeEachScriptForEvent(ExtensionEvent.RESERVATION_SEATS_LOCK.name(),
+                toPath((PurchaseContext) event),
+                fillWithBasicInfo(payload, event),
+                SeatsLockResult.class);
+            return results.isEmpty() ? Optional.empty() : Optional.of(mergeSeatsLockResults(results));
+        } catch (AlfioScriptingException ex) {
             log.warn("got exception while firing RESERVATION_SEATS_LOCK event", ex);
             var failure = new SeatsLockResult();
             failure.setLocked(false);
             failure.setUnavailableSeats(seats.stream().map(SeatAssignment::seatId).toList());
             return Optional.of(failure);
         }
+    }
+
+    private static SeatsLockResult mergeSeatsLockResults(List<SeatsLockResult> results) {
+        var merged = new SeatsLockResult();
+        merged.setLocked(results.stream().allMatch(SeatsLockResult::isLocked));
+        merged.setUnavailableSeats(results.stream()
+            .map(SeatsLockResult::getUnavailableSeats)
+            .filter(Objects::nonNull)
+            .flatMap(List::stream)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList());
+        return merged;
     }
 
     private void asyncCall(ExtensionEvent extensionEvent, PurchaseContext event, Map<String, Object> payload) {

@@ -198,6 +198,18 @@ class SeatsLockIntegrationTest {
     }
 
     @Test
+    void rejectionByOneScriptRefusesTheReservationWhenAnotherAccepts() throws IOException {
+        var event = createEvent();
+        insertExtension(extensionService, "/seats-lock-accept-all-extension.js", false, true, "SeatsLockAcceptAll", Stream.of("'RESERVATION_SEATS_LOCK'"));
+        try {
+            var exception = assertThrows(SeatsNotAvailableException.class, () -> reserve(event, 2, List.of("A-1", "TAKEN-2")));
+            assertEquals(List.of("TAKEN-2"), exception.getUnavailableSeats());
+        } finally {
+            extensionService.delete("-", "syncSeatsLockAcceptAll");
+        }
+    }
+
+    @Test
     void seatCountMustMatchTicketCount() {
         var event = createEvent();
         assertThrows(InvalidSeatSelectionException.class, () -> reserve(event, 2, List.of("A-1")));
@@ -263,6 +275,10 @@ class SeatsLockIntegrationTest {
         var wrongCount = createWithAdminApi(event, new AttendeesByCategory(categoryId, 2, List.of(), List.of(), List.of("E-1")));
         assertEquals(400, wrongCount.getStatusCode().value());
         assertApiError(wrongCount.getBody(), ErrorsCode.STEP_1_INVALID_SEATS);
+
+        var rejected = createWithAdminApi(event, new AttendeesByCategory(categoryId, 1, List.of(), List.of(), List.of("TAKEN-1")));
+        assertEquals(400, rejected.getStatusCode().value());
+        assertApiError(rejected.getBody(), ErrorsCode.STEP_1_SEATS_NOT_AVAILABLE);
 
         var accepted = createWithAdminApi(event, new AttendeesByCategory(categoryId, 2, List.of(), List.of(), List.of("E-1", "E-2")));
         assertTrue(accepted.getStatusCode().is2xxSuccessful());
