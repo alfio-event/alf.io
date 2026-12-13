@@ -14,12 +14,11 @@
  * You should have received a copy of the GNU General Public License
  * along with alf.io.  If not, see <http://www.gnu.org/licenses/>.
  */
-package alfio.manager;
+package alfio.manager.support.reservation;
 
-import alfio.manager.support.reservation.InvalidSeatSelectionException;
-import alfio.manager.support.reservation.SeatsNotAvailableException;
 import alfio.model.modification.TicketReservationModification;
 import alfio.model.modification.TicketReservationWithOptionalCodeModification;
+import alfio.util.ErrorsCode;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -30,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-class SeatSelectionValidationTest {
+class SeatSelectionValidatorTest {
 
     private static TicketReservationWithOptionalCodeModification line(int categoryId, int quantity, List<String> seats) {
         var modification = new TicketReservationModification();
@@ -42,27 +41,46 @@ class SeatSelectionValidationTest {
 
     @Test
     void acceptsLinesWithoutSeats() {
-        assertDoesNotThrow(() -> TicketReservationManager.validateSeatSelection(List.of(line(1, 2, null), line(2, 1, List.of()))));
+        assertDoesNotThrow(() -> SeatSelectionValidator.validate(List.of(line(1, 2, null), line(2, 1, List.of())), () -> false));
     }
 
     @Test
     void acceptsOneDistinctSeatPerTicket() {
-        assertDoesNotThrow(() -> TicketReservationManager.validateSeatSelection(List.of(line(1, 2, List.of("A-1", "A-2")), line(2, 1, List.of("B-1")))));
+        assertDoesNotThrow(() -> SeatSelectionValidator.validate(List.of(line(1, 2, List.of("A-1", "A-2")), line(2, 1, List.of("B-1"))), () -> false));
     }
 
     @Test
     void rejectsWrongSeatCount() {
-        assertThrows(InvalidSeatSelectionException.class, () -> TicketReservationManager.validateSeatSelection(List.of(line(1, 2, List.of("A-1")))));
+        assertThrows(InvalidSeatSelectionException.class, () -> SeatSelectionValidator.validate(List.of(line(1, 2, List.of("A-1"))), () -> false));
     }
 
     @Test
     void rejectsBlankSeat() {
-        assertThrows(InvalidSeatSelectionException.class, () -> TicketReservationManager.validateSeatSelection(List.of(line(1, 1, List.of(" ")))));
+        assertThrows(InvalidSeatSelectionException.class, () -> SeatSelectionValidator.validate(List.of(line(1, 1, List.of(" "))), () -> false));
     }
 
     @Test
     void rejectsTheSameSeatAcrossLines() {
-        assertThrows(InvalidSeatSelectionException.class, () -> TicketReservationManager.validateSeatSelection(List.of(line(1, 1, List.of("A-1")), line(2, 1, List.of("A-1")))));
+        assertThrows(InvalidSeatSelectionException.class, () -> SeatSelectionValidator.validate(List.of(line(1, 1, List.of("A-1")), line(2, 1, List.of("A-1"))), () -> false));
+    }
+
+    @Test
+    void rejectsLinesWithoutSeatsWhenSeatsAreRequired() {
+        assertThrows(SeatSelectionRequiredException.class, () -> SeatSelectionValidator.validate(List.of(line(1, 1, List.of("A-1")), line(2, 1, List.of())), () -> true));
+    }
+
+    @Test
+    void readsTheRequirementOnlyForLinesWithoutSeats() {
+        assertDoesNotThrow(() -> SeatSelectionValidator.validate(List.of(line(1, 1, List.of("A-1"))), () -> {
+            throw new AssertionError("the requirement must not be read");
+        }));
+    }
+
+    @Test
+    void reportsTheErrorCodeWithoutThrowing() {
+        assertEquals(Optional.of(ErrorsCode.STEP_1_INVALID_SEATS), SeatSelectionValidator.findError(List.of(line(1, 2, List.of("A-1"))), () -> false));
+        assertEquals(Optional.of(ErrorsCode.STEP_1_SEATS_REQUIRED), SeatSelectionValidator.findError(List.of(line(1, 1, List.of())), () -> true));
+        assertEquals(Optional.empty(), SeatSelectionValidator.findError(List.of(line(1, 1, List.of("A-1"))), () -> true));
     }
 
     @Test

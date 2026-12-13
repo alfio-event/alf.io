@@ -29,6 +29,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.ZonedDateTime;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -106,5 +108,15 @@ class ExtensionManagerTest {
         verify(eventRepository, never()).findOrganizationIdByEventId(eq(1));
         verify(eventRepository, never()).findById(eq(1));
         verify(extensionService, never()).executeScriptAsync(eq(TICKET_ASSIGNED.name()), anyString(), any());
+    }
+
+    @Test
+    void seatsLockExpirationIsNotBeforeTheEventStart() {
+        var eventStart = ZonedDateTime.parse("2027-03-01T20:00:00Z");
+        when(event.getBegin()).thenReturn(eventStart);
+        var beforeStart = Date.from(eventStart.minusDays(10).toInstant());
+        var afterStart = Date.from(eventStart.plusHours(1).toInstant());
+        assertEquals(eventStart.toInstant(), ExtensionManager.seatsLockExpiration(event, beforeStart));
+        assertEquals(afterStart.toInstant(), ExtensionManager.seatsLockExpiration(event, afterStart));
     }
 }

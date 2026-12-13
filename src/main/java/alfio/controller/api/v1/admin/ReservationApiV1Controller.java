@@ -35,8 +35,6 @@ import alfio.util.ReservationUtil;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
@@ -140,7 +138,6 @@ public class ReservationApiV1Controller {
     }
 
     @PostMapping("/event/{slug}/reservation")
-    @Transactional
     public ResponseEntity<CreationResponse> createTicketsReservation(@PathVariable("slug") String eventSlug,
                                                                      @RequestBody TicketReservationCreationRequest reservationCreationRequest,
                                                                      Principal principal) {
@@ -159,11 +156,7 @@ public class ReservationApiV1Controller {
             var pair = selected.get();
             return handleReservationCreationErrors(() -> ticketReservationManager.createTicketReservation(event, pair.getLeft(), pair.getRight(), promoCodeDiscount, locale, principal), bindingResult, event.getType())
                 .map(id -> ResponseEntity.ok(postCreate(reservationCreationRequest, id, event, locale)))
-                .orElseGet(() -> {
-                    // the failed creation already marked the transaction for rollback: roll it back without an UnexpectedRollbackException
-                    TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
-                    return validationErrors(bindingResult);
-                });
+                .orElseGet(() -> validationErrors(bindingResult));
         } else {
             return validationErrors(bindingResult);
         }
@@ -199,7 +192,6 @@ public class ReservationApiV1Controller {
     }
 
     @PostMapping("/subscription/{id}/reservation")
-    @Transactional
     public ResponseEntity<CreationResponse> createSubscriptionReservation(@PathVariable("id") String subscriptionId,
                                                                           @RequestBody SubscriptionReservationCreationRequest creationRequest,
                                                                           Principal principal) {

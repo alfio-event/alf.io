@@ -311,22 +311,6 @@ public class ExtensionService {
         return clazz.cast(context.get(OUTPUT));
     }
 
-    public <T> List<T> executeEachScriptForEvent(String event, String basePath, Map<String, Object> payload, Class<T> clazz) {
-        List<ScriptPathNameHash> activePaths = getActiveScriptsForEvent(event, basePath, false);
-        List<T> results = new ArrayList<>();
-        for (ScriptPathNameHash activePath : activePaths) {
-            Map<String, Object> context = new HashMap<>(payload);
-            context.put(EXTENSION_EVENT, event);
-            context.put(EXECUTION_KEY, UUID.randomUUID().toString());
-            context.put(OUTPUT, null);
-            var output = internalExecuteScript(activePath, context, basePath, false, PROCESS_EXTENSION_RESULT, clazz).get(OUTPUT);
-            if (output != null) {
-                results.add(clazz.cast(output));
-            }
-        }
-        return results;
-    }
-
     public void executeScriptAsync(String event, String basePath, Map<String, Object> payload) {
         List<ScriptPathNameHash> activePaths = getActiveScriptsForEvent(event, basePath, true);
         Map<String, Object> input = new HashMap<>(payload);

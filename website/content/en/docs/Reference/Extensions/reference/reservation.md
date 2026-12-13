@@ -146,13 +146,13 @@ Fired **synchronously** when a reservation needs to be validated. No result expe
 ### Reservation seats lock
 `RESERVATION_SEATS_LOCK`
 
-Fired **synchronously** when a reservation request carries seats, after alf.io has assigned the tickets and before it returns the reservation ID. The script asks the external seating provider to hold the seats until the reservation expires. A request without seats does not fire this event.
+Fired **synchronously** when a reservation request carries seats, after alf.io has assigned the tickets and before it returns the reservation ID. The script asks the external seating provider to hold the seats until alf.io releases them. A request without seats does not fire this event.
 
-Expected result is [`SeatsLockResult`](https://github.com/alfio-event/alf.io/blob/main/src/main/java/alfio/model/extension/SeatsLockResult.java). To accept the seats, return `{ locked: true }`. To refuse them, return `{ locked: false, unavailableSeats: [...] }` with the IDs of the seats that are already taken. In that case, alf.io refuses the reservation with the error `STEP_1_SEATS_NOT_AVAILABLE`. If the script throws an error or returns `null`, or if no script handles the event, alf.io refuses the reservation as well. If several scripts handle the event, each one receives the same payload, and alf.io refuses the reservation when any of them refuses the seats.
+Expected result is [`SeatsLockResult`](https://github.com/alfio-event/alf.io/blob/main/src/main/java/alfio/model/extension/SeatsLockResult.java). To accept the seats, return `{ locked: true }`. To refuse them, return `{ locked: false, unavailableSeats: [...] }` with the IDs of the seats that are already taken. In that case, alf.io refuses the reservation with the error `STEP_1_SEATS_NOT_AVAILABLE`. If the script throws an error or returns `null`, or if no script handles the event, alf.io refuses the reservation as well.
 
 When alf.io accepts the seats, it stores each seat ID in the metadata of its ticket. Use `RESERVATION_EXPIRED`, `RESERVATION_CANCELLED` and `TICKET_CANCELLED` to release the seats, and `RESERVATION_CONFIRMED` to mark them as sold.
 
-The `expiration` field is the expiration known when the reservation is created. alf.io can extend a reservation later, for example after a failed payment (`RESERVATION_MIN_TIMEOUT_AFTER_FAILED_PAYMENT`). Release the seats on the events above rather than on a timer set to `expiration`. If the provider needs a timer as a safety net, make it longer than the longest extension configured for the event.
+alf.io keeps exclusive control over the reservation, so the provider must not release the seats on its own. Release them only on the events above. The organizer can extend or shorten a reservation after the seats are locked, so `expiration` is not the end of the reservation. It is the later of the reservation expiration and the event start, for a provider that needs an expiration for its hold.
 <div class="table-responsive table-hover">
     <table class="table table-sm td-initial">
         <thead>
@@ -171,7 +171,7 @@ The `expiration` field is the expiration known when the reservation is created. 
             <tr>
                 <td><code>expiration</code></td>
                 <td><code>String</code></td>
-                <td>When the reservation expires if it is not paid, as an ISO-8601 instant (e.g. <code>2026-01-31T10:15:30Z</code>)</td>
+                <td>The later of the reservation expiration and the event start, as an ISO-8601 instant (e.g. <code>2026-01-31T10:15:30Z</code>)</td>
             </tr>
             <tr>
                 <td><code>seats</code></td>

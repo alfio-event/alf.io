@@ -60,6 +60,7 @@ import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.function.Function;
@@ -549,7 +550,7 @@ public class ExtensionManager {
                                                                List<SeatAssignment> seats) {
         var payload = new HashMap<String, Object>();
         payload.put(RESERVATION_ID, reservationId);
-        payload.put("expiration", expiration.toInstant().toString());
+        payload.put("expiration", seatsLockExpiration(event, expiration).toString());
         payload.put("seats", seats.stream()
             .map(seat -> Map.<String, Object>of(
                 "ticketId", seat.ticketId(),
@@ -557,12 +558,8 @@ public class ExtensionManager {
                 "seatId", seat.seatId()))
             .toList());
         try {
-            var results = extensionService.executeEachScriptForEvent(ExtensionEvent.RESERVATION_SEATS_LOCK.name(),
-                toPath((PurchaseContext) event),
-                fillWithBasicInfo(payload, event),
-                SeatsLockResult.class);
-            return results.isEmpty() ? Optional.empty() : Optional.of(mergeSeatsLockResults(results));
-        } catch (AlfioScriptingException ex) {
+            return Optional.ofNullable(syncCall(ExtensionEvent.RESERVATION_SEATS_LOCK, event, payload, SeatsLockResult.class, false));
+        } catch (IllegalStateException ex) {
             log.warn("got exception while firing RESERVATION_SEATS_LOCK event", ex);
             var failure = new SeatsLockResult();
             failure.setLocked(false);
@@ -571,17 +568,15 @@ public class ExtensionManager {
         }
     }
 
-    private static SeatsLockResult mergeSeatsLockResults(List<SeatsLockResult> results) {
-        var merged = new SeatsLockResult();
-        merged.setLocked(results.stream().allMatch(SeatsLockResult::isLocked));
-        merged.setUnavailableSeats(results.stream()
-            .map(SeatsLockResult::getUnavailableSeats)
-            .filter(Objects::nonNull)
-            .flatMap(List::stream)
-            .filter(Objects::nonNull)
-            .distinct()
-            .toList());
-        return merged;
+    /**
+     * alf.io decides when a reservation ends, so the provider must keep the seats until alf.io releases them.
+     * A provider that needs an expiration receives the later of the reservation expiration and the event start,
+     * because the organizer can extend a reservation after the seats are locked.
+     */
+    static Instant seatsLockExpiration(Event event, Date reservationExpiration) {
+        var expiration = reservationExpiration.toInstant();
+        var eventStart = event.getBegin().toInstant();
+        return eventStart.isAfter(expiration) ? eventStart : expiration;
     }
 
     private void asyncCall(ExtensionEvent extensionEvent, PurchaseContext event, Map<String, Object> payload) {

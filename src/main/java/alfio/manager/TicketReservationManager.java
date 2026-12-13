@@ -322,10 +322,8 @@ public class TicketReservationManager {
                                           boolean forWaitingQueue,
                                           Principal principal) throws NotEnoughTicketsException, MissingSpecialPriceTokenException, InvalidSpecialPriceTokenException {
         String reservationId = UUID.randomUUID().toString();
-        validateSeatSelection(list);
-        if (!forWaitingQueue) {
-            checkSeatSelectionRequired(event, list);
-        }
+        // nobody chooses the seats for a reservation created by the waiting queue
+        SeatSelectionValidator.validate(list, () -> !forWaitingQueue && isSeatSelectionRequired(event));
 
         Optional<PromoCodeDiscount> discount = promotionCodeDiscount
             .flatMap(promoCodeDiscount -> promoCodeDiscountRepository.findPromoCodeInEventOrOrganization(event.getId(), promoCodeDiscount));
@@ -390,57 +388,11 @@ public class TicketReservationManager {
      * the callers check the request before they create the reservation.
      */
     public Optional<String> findSeatSelectionError(Event event, List<TicketReservationWithOptionalCodeModification> list) {
-        try {
-            validateSeatSelection(list);
-            checkSeatSelectionRequired(event, list);
-            return Optional.empty();
-        } catch (InvalidSeatSelectionException _) {
-            return Optional.of(ErrorsCode.STEP_1_INVALID_SEATS);
-        } catch (SeatSelectionRequiredException _) {
-            return Optional.of(ErrorsCode.STEP_1_SEATS_REQUIRED);
-        }
+        return SeatSelectionValidator.findError(list, () -> isSeatSelectionRequired(event));
     }
 
-    /**
-     * Checks that every reservation line carries either no seats or exactly one seat for each ticket,
-     * and that no seat is requested twice in the same reservation.
-     */
-    static void validateSeatSelection(List<TicketReservationWithOptionalCodeModification> list) {
-        var allSeats = new HashSet<String>();
-        for (var ticketReservation : list) {
-            var seats = ticketReservation.getSeats();
-            if (seats.isEmpty()) {
-                continue;
-            }
-            if (seats.size() != Objects.requireNonNullElse(ticketReservation.getQuantity(), 0)) {
-                throw new InvalidSeatSelectionException("Expected one seat for each ticket in category " + ticketReservation.getTicketCategoryId());
-            }
-            for (var seat : seats) {
-                if (StringUtils.isBlank(seat)) {
-                    throw new InvalidSeatSelectionException("Blank seat id in category " + ticketReservation.getTicketCategoryId());
-                }
-                if (!allSeats.add(seat)) {
-                    throw new InvalidSeatSelectionException("Seat " + seat + " requested twice");
-                }
-            }
-        }
-    }
-
-    /**
-     * Refuses the reservation if the event requires seat selection and a reservation line has no seats.
-     * Reservations created by the waiting queue are not checked, because nobody chooses the seats for them.
-     */
-    private void checkSeatSelectionRequired(Event event, List<TicketReservationWithOptionalCodeModification> list) {
-        var categoriesWithoutSeats = list.stream()
-            .filter(ticketReservation -> ticketReservation.getSeats().isEmpty())
-            .map(TicketReservationWithOptionalCodeModification::getTicketCategoryId)
-            .toList();
-        if (categoriesWithoutSeats.isEmpty()) {
-            return;
-        }
-        if (configurationManager.getFor(SEAT_SELECTION_REQUIRED, ConfigurationLevel.event(event)).getValueAsBooleanOrDefault()) {
-            throw new SeatSelectionRequiredException("Seats are required for categories " + categoriesWithoutSeats);
-        }
+    private boolean isSeatSelectionRequired(Event event) {
+        return configurationManager.getFor(SEAT_SELECTION_REQUIRED, ConfigurationLevel.event(event)).getValueAsBooleanOrDefault();
     }
 
     /**

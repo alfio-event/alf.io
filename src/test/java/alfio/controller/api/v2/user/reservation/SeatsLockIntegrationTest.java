@@ -198,18 +198,6 @@ class SeatsLockIntegrationTest {
     }
 
     @Test
-    void rejectionByOneScriptRefusesTheReservationWhenAnotherAccepts() throws IOException {
-        var event = createEvent();
-        insertExtension(extensionService, "/seats-lock-accept-all-extension.js", false, true, "SeatsLockAcceptAll", Stream.of("'RESERVATION_SEATS_LOCK'"));
-        try {
-            var exception = assertThrows(SeatsNotAvailableException.class, () -> reserve(event, 2, List.of("A-1", "TAKEN-2")));
-            assertEquals(List.of("TAKEN-2"), exception.getUnavailableSeats());
-        } finally {
-            extensionService.delete("-", "syncSeatsLockAcceptAll");
-        }
-    }
-
-    @Test
     void seatCountMustMatchTicketCount() {
         var event = createEvent();
         assertThrows(InvalidSeatSelectionException.class, () -> reserve(event, 2, List.of("A-1")));
