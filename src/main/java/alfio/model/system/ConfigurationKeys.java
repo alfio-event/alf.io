@@ -124,6 +124,7 @@ public enum ConfigurationKeys {
     ALLOW_FREE_TICKETS_CANCELLATION("Allow cancellation for free tickets (default: false)", false, SettingCategory.RESERVATION_UI, ComponentType.BOOLEAN, false, EnumSet.of(SYSTEM, ORGANIZATION, PURCHASE_CONTEXT, TICKET_CATEGORY), BooleanUtils.FALSE),
     INCLUDE_CHECK_IN_URL_ICAL("Include check-in URL for online tickets in the iCal invitation (default: true)", false, SettingCategory.RESERVATION_UI, ComponentType.BOOLEAN, false, EnumSet.of(SYSTEM, ORGANIZATION, PURCHASE_CONTEXT), BooleanUtils.TRUE),
     SEAT_SELECTION_REQUIRED("Require one seat for each ticket in a reservation, held through the RESERVATION_SEATS_LOCK extension event (default: false)", false, SettingCategory.RESERVATION_UI, ComponentType.BOOLEAN, false, EnumSet.of(PURCHASE_CONTEXT), BooleanUtils.FALSE),
+    SEAT_PICKER_URL("Address of the seat picker shown on the event page when seat selection is required", false, SettingCategory.RESERVATION_UI, ComponentType.TEXT, false, EnumSet.of(PURCHASE_CONTEXT)),
 
     //
     MAILER_TYPE("Mailer type (if not set, default will be disabled)", false, SettingCategory.MAIL, ComponentType.TEXT, true, EnumSet.of(SYSTEM)),//valid values: smtp | mailgun
@@ -372,6 +373,7 @@ public enum ConfigurationKeys {
         ENABLE_ATTENDEE_AUTOCOMPLETE,
         FORCE_TICKET_OWNER_ASSIGNMENT_AT_RESERVATION,
         SEAT_SELECTION_REQUIRED,
+        SEAT_PICKER_URL,
         SEND_TICKETS_AUTOMATICALLY,
         ALLOW_TICKET_DOWNLOAD,
         SEND_RESERVATION_EMAIL_IF_NECESSARY,

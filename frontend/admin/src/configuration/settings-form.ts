@@ -32,6 +32,7 @@ import {
     fieldError,
     focusFirstError,
     FormMountController,
+    httpsUrl,
     INVALID_FORM_MESSAGE,
     submitValidated,
     validateWith,
@@ -128,6 +129,32 @@ const GENERAL_GROUPS: SettingsGroup[] = [
     },
 ];
 
+// settings of the RESERVATION_UI category shown in their own card, on the pages of an event
+const SEAT_SELECTION: SettingsGroup = {
+    id: 'seat-selection', icon: 'grid-3x3-gap', title: t('admin.settings.seat-selection'),
+    description: html`${t('admin.settings.seat-selection.description')}`,
+    keys: ['SEAT_SELECTION_REQUIRED', 'SEAT_PICKER_URL'],
+};
+
+// the browsers consider these hosts secure without https
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * The address of the seat picker: https, or http on the local machine (to try a picker during development).
+ * The server ignores any other address (SeatSelectionConfiguration)
+ */
+function validSeatPickerUrl(value: unknown): string | undefined {
+    try {
+        const url = new URL(String(value ?? '').trim());
+        if (url.protocol === 'http:' && LOCAL_HOSTS.includes(url.hostname)) {
+            return undefined;
+        }
+    } catch {
+        // not a URL: httpsUrl() tells what is wrong
+    }
+    return httpsUrl(value);
+}
+
 // shown with the integrations
 const GOOGLE_ANALYTICS: SettingsGroup = {
     id: 'google-analytics', icon: 'graph-up', title: 'Google Analytics',
@@ -189,6 +216,8 @@ const LABELS: Record<string, string> = {
     STRIPE_CC_ENABLED: t('admin.settings.stripe.enabled'),
     STRIPE_PUBLIC_KEY: t('admin.settings.stripe.public-key'),
     STRIPE_SECRET_KEY: t('admin.settings.stripe.secret-key'),
+    SEAT_SELECTION_REQUIRED: t('admin.settings.seat-selection.required'),
+    SEAT_PICKER_URL: t('admin.settings.seat-selection.picker-url'),
 };
 
 // the labels of the settings that have their own control, for the search
@@ -835,7 +864,10 @@ export class SettingsForm extends LitElement {
         const system = data.level.type === 'SYSTEM';
         return [
             ...this.generalOptionCards(data),
-            this.simpleCard(data, 'RESERVATION_UI', {id: 'reservation-process', icon: 'cart3', title: t('admin.settings.reservation-process')}),
+            this.settingsCard(data, this.categorySettings(data, 'RESERVATION_UI').filter((setting) => !SEAT_SELECTION.keys.includes(setting.key)),
+                {id: 'reservation-process', icon: 'cart3', title: t('admin.settings.reservation-process')}),
+            this.settingsCard(data, this.categorySettings(data, 'RESERVATION_UI').filter((setting) => SEAT_SELECTION.keys.includes(setting.key)),
+                SEAT_SELECTION),
             this.simpleCard(data, 'WAITING_LIST', {id: 'waiting-list', icon: 'hourglass-split', title: t('admin.event.menu.waiting-list')}),
             this.subscriptionsCard(data),
             when(system, () => this.simpleCard(data, 'IMPORT_ATTENDEE', {id: 'attendee-import', icon: 'person-plus', title: t('admin.settings.attendee-import')}), () => null),
@@ -1349,10 +1381,23 @@ export class SettingsForm extends LitElement {
         `;
     }
 
+    // with seat selection on, the event page needs a picker address, set at this level or inherited
+    private pickerUrlMissing(data: LoadedSettings, value: unknown): string | undefined {
+        const own = String(this.#form.api.getFieldValue('settings.SEAT_SELECTION_REQUIRED') ?? '');
+        const required = own !== '' ? own === 'true' : data.inherited['SEAT_SELECTION_REQUIRED']?.value === 'true';
+        const url = String(value ?? '').trim() || (data.inherited['SEAT_PICKER_URL']?.value ?? '');
+        return required && url === '' ? t('admin.settings.seat-selection.picker-url-required') : undefined;
+    }
+
     private renderSetting(data: LoadedSettings, setting: ConfigurationSetting): TemplateResult {
-        let validators = undefined;
+        let validators: (ReturnType<typeof validateWith> & {onChangeListenTo?: FieldName[]}) | undefined = undefined;
         if (JSON_SETTINGS.has(setting.key)) {
             validators = validateWith(validJson);
+        } else if (setting.key === 'SEAT_PICKER_URL') {
+            validators = {
+                ...validateWith((value) => validSeatPickerUrl(value) ?? this.pickerUrlMissing(data, value)),
+                onChangeListenTo: ['settings.SEAT_SELECTION_REQUIRED' as FieldName],
+            };
         }
         const inherited = data.inherited[setting.key];
         const inheritedValue = inherited?.value ?? undefined;

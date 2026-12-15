@@ -22,6 +22,8 @@ import alfio.config.Initializer;
 import alfio.config.authentication.support.APITokenAuthentication;
 import alfio.controller.api.ControllerConfiguration;
 import alfio.controller.api.v1.admin.ReservationApiV1Controller;
+import alfio.controller.api.v2.model.SeatSelectionConfiguration;
+import alfio.controller.api.v2.user.EventApiV2Controller;
 import alfio.extension.ExtensionService;
 import alfio.manager.AdminReservationManager;
 import alfio.manager.EventManager;
@@ -59,6 +61,7 @@ import org.apache.commons.lang3.time.DateUtils;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -92,6 +95,7 @@ class SeatsLockIntegrationTest {
     private final ConfigurationManager configurationManager;
     private final ExtensionLogRepository extensionLogRepository;
     private final ReservationApiV1Controller reservationApiV1Controller;
+    private final EventApiV2Controller eventApiV2Controller;
     private String username;
 
     @Autowired
@@ -108,8 +112,10 @@ class SeatsLockIntegrationTest {
                              AdminReservationManager adminReservationManager,
                              ConfigurationManager configurationManager,
                              ExtensionLogRepository extensionLogRepository,
-                             ReservationApiV1Controller reservationApiV1Controller) {
+                             ReservationApiV1Controller reservationApiV1Controller,
+                             EventApiV2Controller eventApiV2Controller) {
         this.reservationApiV1Controller = reservationApiV1Controller;
+        this.eventApiV2Controller = eventApiV2Controller;
         this.adminReservationManager = adminReservationManager;
         this.configurationManager = configurationManager;
         this.extensionLogRepository = extensionLogRepository;
@@ -282,6 +288,28 @@ class SeatsLockIntegrationTest {
         assertNotNull(response);
         var errors = response.errors().stream().map(ErrorCode::getDescription).toList();
         assertTrue(errors.contains(expectedError), () -> "expected " + expectedError + ", got " + errors);
+    }
+
+    @Test
+    void publicEventExposesTheSeatPicker() {
+        var event = createEvent();
+        assertFalse(loadSeatSelection(event).isEnabled(), "seat selection is off by default");
+
+        var pickerUrl = "https://seats.example.org/picker?event=" + event.getShortName();
+        configurationManager.saveAllEventConfiguration(event.getId(), event.getOrganizationId(),
+            List.of(new ConfigurationModification(null, "SEAT_PICKER_URL", pickerUrl)), owner(username));
+        assertFalse(loadSeatSelection(event).isEnabled(), "the picker is shown only when seat selection is required");
+
+        configurationManager.saveAllEventConfiguration(event.getId(), event.getOrganizationId(),
+            List.of(new ConfigurationModification(null, "SEAT_SELECTION_REQUIRED", "true")), owner(username));
+        var seatSelection = loadSeatSelection(event);
+        assertTrue(seatSelection.isEnabled());
+        assertEquals(pickerUrl, seatSelection.getPickerUrl());
+    }
+
+    private SeatSelectionConfiguration loadSeatSelection(Event event) {
+        var response = eventApiV2Controller.getEvent(event.getShortName(), new MockHttpSession());
+        return Objects.requireNonNull(response.getBody()).getSeatSelectionConfiguration();
     }
 
     @Test
