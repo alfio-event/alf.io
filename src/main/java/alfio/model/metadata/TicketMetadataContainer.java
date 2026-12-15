@@ -25,9 +25,16 @@ import java.util.*;
 public class TicketMetadataContainer {
 
     public static final String GENERAL = "general";
+    /**
+     * Key of the metadata entry that holds the seat assigned to the ticket.
+     * The server sets it after the seating provider has held the seat.
+     */
+    public static final String SEAT = ExtensionEvent.RESERVATION_SEATS_LOCK.name();
+    public static final String SEAT_ID_ATTRIBUTE = "seatId";
     private static final Set<String> ALLOWED_KEYS = Set.of(
         GENERAL,
-        ExtensionEvent.CUSTOM_ONLINE_JOIN_URL.name()
+        ExtensionEvent.CUSTOM_ONLINE_JOIN_URL.name(),
+        SEAT
     );
 
     private final Map<String, TicketMetadata> metadataMap;
@@ -69,6 +76,16 @@ public class TicketMetadataContainer {
             return true;
         }
         return false;
+    }
+
+    /**
+     * Returns the seat id assigned to the ticket, if any
+     *
+     * @return the seat id, if present
+     */
+    public Optional<String> getSeatId() {
+        return getMetadataForKey(SEAT)
+            .map(metadata -> metadata.getAttributes().get(SEAT_ID_ATTRIBUTE));
     }
 
     public static TicketMetadataContainer empty() {

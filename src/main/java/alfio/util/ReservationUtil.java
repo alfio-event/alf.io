@@ -131,6 +131,10 @@ public class ReservationUtil {
         //
         final ZonedDateTime now = event.now(ClockProvider.clock());
         maxTicketsByTicketReservation.forEach(pair -> validateCategory(bindingResult, tickReservationManager, eventManager, event, pair.getRight(), res, specialCode, now, pair.getLeft()));
+        if (!bindingResult.hasErrors()) {
+            // checked here as well, so that a wrong seat selection is reported before the reservation is attempted
+            tickReservationManager.findSeatSelectionError(event, res).ifPresent(bindingResult::reject);
+        }
         return bindingResult.hasErrors() ? Optional.empty() : Optional.of(Pair.of(res, additionalServices.stream().map(as -> new ASReservationWithOptionalCodeModification(as, specialCode)).toList()));
     }
 
@@ -226,6 +230,12 @@ public class ReservationUtil {
                 log.error("cannot acquire subscription", nete);
                 bindingResult.reject("show-subscription.sold-out.message");
             }
+        } catch (SeatsNotAvailableException _) {
+            bindingResult.reject(ErrorsCode.STEP_1_SEATS_NOT_AVAILABLE);
+        } catch (InvalidSeatSelectionException _) {
+            bindingResult.reject(ErrorsCode.STEP_1_INVALID_SEATS);
+        } catch (SeatSelectionRequiredException _) {
+            bindingResult.reject(ErrorsCode.STEP_1_SEATS_REQUIRED);
         } catch (MissingSpecialPriceTokenException missing) {
             bindingResult.reject(ErrorsCode.STEP_1_ACCESS_RESTRICTED);
         } catch (InvalidSpecialPriceTokenException invalid) {

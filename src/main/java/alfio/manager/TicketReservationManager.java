@@ -42,6 +42,7 @@ import alfio.model.group.LinkedGroup;
 import alfio.model.metadata.SubscriptionMetadata;
 import alfio.model.metadata.TicketMetadata;
 import alfio.model.metadata.TicketMetadataContainer;
+import alfio.model.extension.SeatAssignment;
 import alfio.model.modification.ASReservationWithOptionalCodeModification;
 import alfio.model.modification.AttendeeData;
 import alfio.model.modification.TicketReservationWithOptionalCodeModification;
@@ -321,6 +322,8 @@ public class TicketReservationManager {
                                           boolean forWaitingQueue,
                                           Principal principal) throws NotEnoughTicketsException, MissingSpecialPriceTokenException, InvalidSpecialPriceTokenException {
         String reservationId = UUID.randomUUID().toString();
+        // nobody chooses the seats for a reservation created by the waiting queue
+        SeatSelectionValidator.validate(list, () -> !forWaitingQueue && isSeatSelectionRequired(event));
 
         Optional<PromoCodeDiscount> discount = promotionCodeDiscount
             .flatMap(promoCodeDiscount -> promoCodeDiscountRepository.findPromoCodeInEventOrOrganization(event.getId(), promoCodeDiscount));
@@ -349,7 +352,14 @@ public class TicketReservationManager {
             event.getOrganizationId(),
             retrievePublicUserId(principal));
 
-        list.forEach(t -> reserveTicketsForCategory(event, reservationId, t, locale, forWaitingQueue, discount.orElse(null), dynamicDiscount.orElse(null)));
+        var requestedSeats = new ArrayList<SeatAssignment>();
+        for (var ticketReservation : list) {
+            var ticketIds = reserveTicketsForCategory(event, reservationId, ticketReservation, locale, forWaitingQueue, discount.orElse(null), dynamicDiscount.orElse(null));
+            var seats = ticketReservation.getSeats();
+            for (int i = 0; i < seats.size(); i++) {
+                requestedSeats.add(new SeatAssignment(ticketIds.get(i), ticketReservation.getTicketCategoryId(), seats.get(i)));
+            }
+        }
 
         // add all additional services
         additionalServiceManager.bookAdditionalServicesForReservation(event, reservationId, additionalServices, discount);
@@ -366,7 +376,51 @@ public class TicketReservationManager {
             throw new CannotProceedWithPayment("No payment method applicable for categories "+list.stream().map(t -> String.valueOf(t.getTicketCategoryId())).collect(Collectors.joining(", ")));
         }
 
+        if (!requestedSeats.isEmpty()) {
+            lockSeats(event, reservationId, reservationExpiration, requestedSeats);
+        }
+
         return reservationId;
+    }
+
+    /**
+     * The error code of a seat selection that {@link #createTicketReservation} would refuse, without throwing:
+     * the callers check the request before they create the reservation.
+     */
+    public Optional<String> findSeatSelectionError(Event event, List<TicketReservationWithOptionalCodeModification> list) {
+        return SeatSelectionValidator.findError(list, () -> isSeatSelectionRequired(event));
+    }
+
+    private boolean isSeatSelectionRequired(Event event) {
+        return configurationManager.getFor(SEAT_SELECTION_REQUIRED, ConfigurationLevel.event(event)).getValueAsBooleanOrDefault();
+    }
+
+    /**
+     * Asks the seating provider to hold the seats, then stores each seat on its ticket.
+     * If no provider handles the request, or the provider rejects any seat, the reservation is refused.
+     */
+    private void lockSeats(Event event, String reservationId, Date expiration, List<SeatAssignment> seats) {
+        var result = extensionManager.handleReservationSeatsLock(event, reservationId, expiration, seats);
+        if (result.isEmpty()) {
+            throw new SeatsNotAvailableException(seats.stream().map(SeatAssignment::seatId).toList());
+        }
+        var lockResult = result.get();
+        if (!lockResult.isLocked()) {
+            var unavailable = lockResult.getUnavailableSeats();
+            if (unavailable == null || unavailable.isEmpty()) {
+                unavailable = seats.stream().map(SeatAssignment::seatId).toList();
+            }
+            throw new SeatsNotAvailableException(unavailable);
+        }
+        for (var seat : seats) {
+            var container = TicketMetadataContainer.copyOf(ticketRepository.getTicketMetadata(seat.ticketId()));
+            if (container == null) {
+                container = TicketMetadataContainer.empty();
+            }
+            container.putMetadata(TicketMetadataContainer.SEAT,
+                new TicketMetadata(null, null, Map.of(TicketMetadataContainer.SEAT_ID_ATTRIBUTE, seat.seatId())));
+            ticketRepository.updateTicketMetadata(seat.ticketId(), container);
+        }
     }
 
     private Optional<PromoCodeDiscount> createDynamicPromoCode(Optional<PromoCodeDiscount> existingDiscount, Event event, List<TicketReservationWithOptionalCodeModification> list, String reservationId) {
@@ -403,7 +457,7 @@ public class TicketReservationManager {
     }
 
 
-    void reserveTicketsForCategory(Event event,
+    List<Integer> reserveTicketsForCategory(Event event,
                                    String reservationId,
                                    TicketReservationWithOptionalCodeModification ticketReservation,
                                    Locale locale,
@@ -444,6 +498,7 @@ public class TicketReservationManager {
             MonetaryUtil.unitToCents(priceContainer.getAppliedDiscount(), currencyCode),
             category.getCurrencyCode(),
             priceContainer.getVatStatus());
+        return reservedForUpdate;
     }
 
     private void initTicketsForReservation(Event event,
@@ -1557,6 +1612,10 @@ public class TicketReservationManager {
 
         String reservationId = ticketReservation.getId();
         //#365 - reset UUID when releasing a ticket
+        var releasedSeatIds = Optional.ofNullable(ticketRepository.getTicketMetadata(ticket.getId()))
+            .flatMap(TicketMetadataContainer::getSeatId)
+            .stream()
+            .toList();
         int result = ticketRepository.releaseTicket(reservationId, UUID.randomUUID().toString(), UUID.randomUUID(), event.getId(), ticket.getId());
         Validate.isTrue(result == 1, "Expected 1 row to be updated, got %d".formatted(result));
         if(category.isAccessRestricted() || !category.isBounded()) {
@@ -1588,7 +1647,7 @@ public class TicketReservationManager {
             auditingRepository.insert(reservationId, null, event.getId(), Audit.EventType.CANCEL_RESERVATION, new Date(), Audit.EntityType.RESERVATION, reservationId);
         }
         // always trigger "ticket cancelled for event"
-        extensionManager.handleTicketCancelledForEvent(event, Collections.singletonList(ticket.getUuid()));
+        extensionManager.handleTicketCancelledForEvent(event, Collections.singletonList(ticket.getUuid()), releasedSeatIds);
     }
 
     private void invalidateAccess(Event event, Ticket ticket, boolean reassigned) {

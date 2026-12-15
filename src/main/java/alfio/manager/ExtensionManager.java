@@ -60,6 +60,7 @@ import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.function.Function;
@@ -264,8 +265,13 @@ public class ExtensionManager {
     }
 
     void handleTicketCancelledForEvent(Event event, Collection<String> ticketUUIDs) {
+        handleTicketCancelledForEvent(event, ticketUUIDs, List.of());
+    }
+
+    void handleTicketCancelledForEvent(Event event, Collection<String> ticketUUIDs, Collection<String> seatIds) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("ticketUUIDs", ticketUUIDs);
+        payload.put("seatIds", seatIds);
         payload.put(EVENT_METADATA, eventRepository.getMetadataForEvent(event.getId()));
         syncCall(ExtensionEvent.TICKET_CANCELLED, event, payload, Boolean.class);
     }
@@ -527,6 +533,50 @@ public class ExtensionManager {
             log.warn("got exception while firing DYNAMIC_DISCOUNT_APPLICATION event", ex);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Asks the seating provider to hold the requested seats for a reservation.
+     *
+     * @param event the event
+     * @param reservationId the id of the reservation being created
+     * @param expiration when the reservation expires if it is not paid
+     * @param seats the seats requested for each reserved ticket
+     * @return the result of the script, or an empty Optional if no script handles the event
+     */
+    public Optional<SeatsLockResult> handleReservationSeatsLock(Event event,
+                                                               String reservationId,
+                                                               Date expiration,
+                                                               List<SeatAssignment> seats) {
+        var payload = new HashMap<String, Object>();
+        payload.put(RESERVATION_ID, reservationId);
+        payload.put("expiration", seatsLockExpiration(event, expiration).toString());
+        payload.put("seats", seats.stream()
+            .map(seat -> Map.<String, Object>of(
+                "ticketId", seat.ticketId(),
+                "ticketCategoryId", seat.ticketCategoryId(),
+                "seatId", seat.seatId()))
+            .toList());
+        try {
+            return Optional.ofNullable(syncCall(ExtensionEvent.RESERVATION_SEATS_LOCK, event, payload, SeatsLockResult.class, false));
+        } catch (IllegalStateException ex) {
+            log.warn("got exception while firing RESERVATION_SEATS_LOCK event", ex);
+            var failure = new SeatsLockResult();
+            failure.setLocked(false);
+            failure.setUnavailableSeats(seats.stream().map(SeatAssignment::seatId).toList());
+            return Optional.of(failure);
+        }
+    }
+
+    /**
+     * alf.io decides when a reservation ends, so the provider must keep the seats until alf.io releases them.
+     * A provider that needs an expiration receives the later of the reservation expiration and the event start,
+     * because the organizer can extend a reservation after the seats are locked.
+     */
+    static Instant seatsLockExpiration(Event event, Date reservationExpiration) {
+        var expiration = reservationExpiration.toInstant();
+        var eventStart = event.getBegin().toInstant();
+        return eventStart.isAfter(expiration) ? eventStart : expiration;
     }
 
     private void asyncCall(ExtensionEvent extensionEvent, PurchaseContext event, Map<String, Object> payload) {

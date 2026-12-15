@@ -1309,10 +1309,15 @@ public class AdminReservationManager {
 
         List<String> reservationIds = ticketRepository.findReservationIds(ticketIds);
         List<String> ticketUUIDs = ticketRepository.findUUIDs(ticketIds);
+        List<String> releasedSeatIds = ticketIds.stream()
+            .map(ticketRepository::getTicketMetadata)
+            .filter(Objects::nonNull)
+            .flatMap(metadata -> metadata.getSeatId().stream())
+            .toList();
         int[] results = ticketRepository.batchReleaseTickets(reservationId, ticketIds, purchaseContext);
         Validate.isTrue(Arrays.stream(results).sum() == ticketIds.size(), "Failed to update tickets");
         if(!removeReservation) {
-            extensionManager.handleTicketCancelledForEvent(purchaseContext, ticketUUIDs);
+            extensionManager.handleTicketCancelledForEvent(purchaseContext, ticketUUIDs, releasedSeatIds);
         } else {
             extensionManager.handleReservationsCancelled(purchaseContext, reservationIds);
         }

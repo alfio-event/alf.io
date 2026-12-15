@@ -27,6 +27,15 @@ public class TicketReservationModification implements ReservationRequest, Serial
     private Integer ticketCategoryId;
     private Integer quantity;
     private List<Map<String, String>> metadata;
+    private List<String> seats;
+
+    @Override
+    public List<String> getSeats() {
+        if (seats == null) {
+            return List.of();
+        }
+        return seats;
+    }
 
     // temporary until we replace the public front-end
     @Deprecated(forRemoval = true)
