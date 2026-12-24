@@ -37,6 +37,24 @@ export function parsePickerUrl(pickerUrl: string | null | undefined): URL | null
 }
 
 /**
+ * Keeps the seats that can still be bought: drops the seats of the categories that are no longer on sale,
+ * and the last seats of the categories that now allow fewer tickets
+ *
+ * @param seatsByCategory the chosen seats, by category id
+ * @param maxSeatsByCategory how many tickets can be bought in each category on sale, by category id
+ */
+export function limitSeats(seatsByCategory: Map<number, string[]>, maxSeatsByCategory: Map<number, number>): Map<number, string[]> {
+  const result = new Map<number, string[]>();
+  seatsByCategory.forEach((seats, categoryId) => {
+    const allowed = seats.slice(0, maxSeatsByCategory.get(categoryId) ?? 0);
+    if (allowed.length > 0) {
+      result.set(categoryId, allowed);
+    }
+  });
+  return result;
+}
+
+/**
  * Reads the seats chosen in the picker from the data of a message:
  * {type: 'alfio.seat-selection', seats: [{ticketCategoryId: 1, seatId: 'A-1'}, ...]}
  *

@@ -146,6 +146,9 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 function validSeatPickerUrl(value: unknown): string | undefined {
     try {
         const url = new URL(String(value ?? '').trim());
+        if (url.username !== '' || url.password !== '' || url.port === '0') {
+            return t('admin.validation.url');
+        }
         if (url.protocol === 'http:' && LOCAL_HOSTS.includes(url.hostname)) {
             return undefined;
         }

@@ -103,6 +103,9 @@
           <app-seat-picker [pickerUrl]="event.seatSelectionConfiguration.pickerUrl"
                            [maxSeatsByCategory]="maxSeatsByCategory"
                            (seatsSelected)="handleSeatsSelected($event)"></app-seat-picker>
+          @if (seatsRemoved) {
+            <div class="alert alert-warning mt-2 mb-0" id="seats-removed" role="alert">{{'show-event.seat-picker.seats-removed' | translate}}</div>
+          }
           @if (selectedSeatIds.length > 0) {
             <p class="mt-2 mb-0" id="selected-seats">{{'show-event.seat-picker.selected' | translate: {'0': selectedSeatIds.join(', ')} }}</p>
           }

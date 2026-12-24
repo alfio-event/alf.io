@@ -74,6 +74,22 @@ class SeatSelectionConfigurationTest {
     }
 
     @Test
+    void escapedCharactersAreKeptWhenTheHostIsConverted() {
+        var configuration = new SeatSelectionConfiguration(true, "https://bücher.example/a%2Fb?name=x%26y#c%23d");
+        assertEquals("https://xn--bcher-kva.example/a%2Fb?name=x%26y#c%23d", configuration.getPickerUrl());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "https://bücher.example:99999999999/picker",
+        "https://bücher.example:0/picker",
+        "https://user@bücher.example/picker"
+    })
+    void refusesInvalidAuthorityWithInternationalizedHost(String url) {
+        assertFalse(SeatSelectionConfiguration.isValidPickerUrl(url));
+    }
+
+    @Test
     void pickerIsNotShownWithoutValidAddress() {
         assertFalse(new SeatSelectionConfiguration(true, null).isEnabled());
         assertFalse(new SeatSelectionConfiguration(true, "http://seats.example.org").isEnabled());

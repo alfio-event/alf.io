@@ -152,7 +152,14 @@ Expected result is [`SeatsLockResult`](https://github.com/alfio-event/alf.io/blo
 
 When alf.io accepts the seats, it stores each seat ID in the metadata of its ticket. Use `RESERVATION_EXPIRED`, `RESERVATION_CANCELLED`, `RESERVATION_CREDIT_NOTE_ISSUED` and `TICKET_CANCELLED` to release the seats, and `RESERVATION_CONFIRMED` to mark them as sold.
 
-alf.io keeps exclusive control over the reservation, so the provider must not release the seats on its own. Release them only on the events above. If a script fails while it releases seats, alf.io logs the error and does not run the script again, so the script has to handle its own retries. The organizer can extend or shorten a reservation after the seats are locked, so `expiration` is not the end of the reservation. It is the later of the reservation expiration and the event start, for a provider that needs an expiration for its hold.
+alf.io keeps exclusive control over the reservation, so the provider must not release the seats on its own. Release them only on the events above. The organizer can extend or shorten a reservation after the seats are locked, so `expiration` is not the end of the reservation. It is the later of the reservation expiration and the event start, for a provider that needs an expiration for its hold.
+
+In two cases the provider can keep a seat that no reservation uses:
+
+- A script fails while it releases seats. alf.io logs the error and does not run the script again.
+- alf.io cannot save the reservation after the script has locked its seats. The reservation is then rolled back, and no release event follows.
+
+To recover these seats, store `reservationId` with every hold. Make the release call of the provider safe to repeat, and retry it in the script when it fails. From time to time, compare the held seats with the tickets in alf.io, and release each seat that no ticket of its reservation has.
 <div class="table-responsive table-hover">
     <table class="table table-sm td-initial">
         <thead>

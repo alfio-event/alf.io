@@ -22,6 +22,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -86,8 +88,13 @@ public class TicketMetadata {
 
     public static TicketMetadata copyOf(TicketMetadata src) {
         if (src != null) {
-            return new TicketMetadata(src.joinLink, Map.copyOf(src.linkDescription), Map.copyOf(src.attributes));
+            return new TicketMetadata(src.joinLink, copyOf(src.linkDescription), copyOf(src.attributes));
         }
         return null;
+    }
+
+    // unlike Map.copyOf, keeps null values: the metadata saved from the reservation request can contain them
+    private static Map<String, String> copyOf(Map<String, String> src) {
+        return Collections.unmodifiableMap(new HashMap<>(src));
     }
 }

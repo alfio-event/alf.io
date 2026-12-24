@@ -76,13 +76,21 @@ public class SeatSelectionConfiguration {
 
     // java.net.URI does not parse a host with non-ASCII characters: it keeps it in the authority instead
     private static URI asciiHost(URI uri) throws URISyntaxException {
-        var authority = uri.getAuthority();
+        var authority = uri.getRawAuthority();
         if (uri.getHost() != null || authority == null || authority.contains("@") || authority.startsWith("[")) {
             return uri;
         }
         var portSeparator = authority.lastIndexOf(':');
         var host = portSeparator < 0 ? authority : authority.substring(0, portSeparator);
-        var port = portSeparator < 0 ? -1 : Integer.parseInt(authority.substring(portSeparator + 1));
-        return new URI(uri.getScheme(), null, IDN.toASCII(host), port, uri.getPath(), uri.getQuery(), uri.getFragment());
+        var port = portSeparator < 0 ? "" : authority.substring(portSeparator);
+        // replace only the host: the escaped characters of the path and of the query (%2F, %26) must stay escaped
+        var address = new StringBuilder(uri.getScheme()).append("://").append(IDN.toASCII(host)).append(port).append(uri.getRawPath());
+        if (uri.getRawQuery() != null) {
+            address.append('?').append(uri.getRawQuery());
+        }
+        if (uri.getRawFragment() != null) {
+            address.append('#').append(uri.getRawFragment());
+        }
+        return new URI(address.toString());
     }
 }

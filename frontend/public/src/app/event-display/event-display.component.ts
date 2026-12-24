@@ -18,7 +18,7 @@ import {AnalyticsService} from '../shared/analytics.service';
 import {ErrorDescriptor} from '../model/validated-response';
 import {SearchParams} from '../model/search-params';
 import {FeedbackService} from "../shared/feedback/feedback.service";
-import {SelectedSeat} from '../model/seat-selection';
+import {limitSeats, SelectedSeat} from '../model/seat-selection';
 
 @Component({
   selector: 'app-event-display',
@@ -70,6 +70,8 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
 
   // the seats chosen in the seat picker, by ticket category id
   selectedSeats: Map<number, string[]> = new Map();
+  // some of the chosen seats can no longer be bought and have been dropped
+  seatsRemoved = false;
   // how many tickets can be bought in each category on sale, by category id
   maxSeatsByCategory: Map<number, number> = new Map();
 
@@ -374,6 +376,7 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
       selectedSeats.set(seat.ticketCategoryId, categorySeats);
     });
     this.selectedSeats = selectedSeats;
+    this.seatsRemoved = false;
     this.globalErrors = [];
     this.applySelectedSeats();
     this.selectionChange();
@@ -384,9 +387,12 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
       return;
     }
     const items = this.reservationForm.get('reservation') as UntypedFormArray;
-    // a category can disappear when the categories are reloaded (e.g. an access code is removed): drop its seats
-    const categoryIds = new Set(items.controls.map(item => item.get('ticketCategoryId').value));
-    this.selectedSeats = new Map(Array.from(this.selectedSeats).filter(([categoryId]) => categoryIds.has(categoryId)));
+    // when the categories are reloaded, a category can disappear (e.g. an access code is removed) or allow fewer tickets
+    const previousCount = this.selectedSeatIds.length;
+    this.selectedSeats = limitSeats(this.selectedSeats, this.maxSeatsByCategory);
+    if (this.selectedSeatIds.length < previousCount) {
+      this.seatsRemoved = true;
+    }
     items.controls.forEach(item => {
       const seats = this.selectedSeats.get(item.get('ticketCategoryId').value) ?? [];
       item.get('amount').setValue(seats.length);
@@ -402,6 +408,7 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
     this.eventService.getEventTicketsInfo(this.event.shortName)
         .subscribe(itemsByCat => {
             this.applyItemsByCat(itemsByCat);
+            this.applySelectedSeats();
             this.feedbackService.showSuccess('show-event.category-refresh.complete');
             this.refreshInProgress = false;
         })
