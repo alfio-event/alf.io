@@ -150,9 +150,9 @@ Fired **synchronously** when a reservation request carries seats, after alf.io h
 
 Expected result is [`SeatsLockResult`](https://github.com/alfio-event/alf.io/blob/main/src/main/java/alfio/model/extension/SeatsLockResult.java). To accept the seats, return `{ locked: true }`. To refuse them, return `{ locked: false, unavailableSeats: [...] }` with the IDs of the seats that are already taken. In that case, alf.io refuses the reservation with the error `STEP_1_SEATS_NOT_AVAILABLE`. If the script throws an error or returns `null`, or if no script handles the event, alf.io refuses the reservation as well.
 
-When alf.io accepts the seats, it stores each seat ID in the metadata of its ticket. Use `RESERVATION_EXPIRED`, `RESERVATION_CANCELLED` and `TICKET_CANCELLED` to release the seats, and `RESERVATION_CONFIRMED` to mark them as sold.
+When alf.io accepts the seats, it stores each seat ID in the metadata of its ticket. Use `RESERVATION_EXPIRED`, `RESERVATION_CANCELLED`, `RESERVATION_CREDIT_NOTE_ISSUED` and `TICKET_CANCELLED` to release the seats, and `RESERVATION_CONFIRMED` to mark them as sold.
 
-alf.io keeps exclusive control over the reservation, so the provider must not release the seats on its own. Release them only on the events above. The organizer can extend or shorten a reservation after the seats are locked, so `expiration` is not the end of the reservation. It is the later of the reservation expiration and the event start, for a provider that needs an expiration for its hold.
+alf.io keeps exclusive control over the reservation, so the provider must not release the seats on its own. Release them only on the events above. If a script fails while it releases seats, alf.io logs the error and does not run the script again, so the script has to handle its own retries. The organizer can extend or shorten a reservation after the seats are locked, so `expiration` is not the end of the reservation. It is the later of the reservation expiration and the event start, for a provider that needs an expiration for its hold.
 <div class="table-responsive table-hover">
     <table class="table table-sm td-initial">
         <thead>
