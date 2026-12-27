@@ -333,9 +333,13 @@ public class TicketReservationManager {
         discount.ifPresent(d -> {
             if (d.getMaxUsage() != null) {
                 promoCodeDiscountRepository.lockForCount(d.getId());
-                var discountedCategories = d.getCategories();
-                var appliedDiscountCount = CollectionUtils.isEmpty(discountedCategories) ? list.size() : list.stream().filter(t -> discountedCategories.contains(t.getTicketCategoryId())).count();
-                if (d.getMaxUsage() < promoCodeDiscountRepository.countUsedPromoCode(d.getId()) + appliedDiscountCount) {
+                var discountedCategories = categoriesOrNull(d);
+                // the usage is counted per ticket, not per requested category
+                int discountedTickets = list.stream()
+                    .filter(t -> discountedCategories == null || discountedCategories.contains(t.getTicketCategoryId()))
+                    .mapToInt(TicketReservationWithOptionalCodeModification::getQuantity)
+                    .sum();
+                if (d.getMaxUsage() < promoCodeDiscountRepository.countUsedPromoCode(d.getId()) + discountedTickets) {
                     throw new TooManyTicketsForDiscountCodeException();
                 }
             }

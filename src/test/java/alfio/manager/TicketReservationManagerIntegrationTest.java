@@ -484,6 +484,35 @@ class TicketReservationManagerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    public void testAccessCodeLimitIgnoresOtherCategories() {
+        var now = new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock()));
+        List<TicketCategoryModification> categories = List.of(
+            new TicketCategoryModification(null, "hidden", TicketCategory.TicketAccessType.INHERIT, 10, now, now,
+                DESCRIPTION, BigDecimal.TEN, true, "", true, null, null, null, null, null, 0, null, null, AlfioMetadata.empty()),
+            new TicketCategoryModification(null, "public", TicketCategory.TicketAccessType.INHERIT, 10, now, now,
+                DESCRIPTION, BigDecimal.TEN, false, "", true, null, null, null, null, null, 0, null, null, AlfioMetadata.empty()));
+        Event event = initEvent(categories, organizationRepository, userManager, eventManager, eventRepository).getKey();
+        var eventCategories = ticketCategoryRepository.findAllTicketCategories(event.getId());
+        var hiddenCategory = eventCategories.stream().filter(TicketCategory::isAccessRestricted).findFirst().orElseThrow();
+        var publicCategory = eventCategories.stream().filter(c -> !c.isAccessRestricted()).findFirst().orElseThrow();
+        specialPriceTokenGenerator.generatePendingCodesForCategory(hiddenCategory.getId());
+        eventManager.addPromoCode(ACCESS_CODE, event.getId(), null, event.getBegin(), event.getEnd(), 0, null, null, 2, "description", "email@reference.ch", PromoCodeDiscount.CodeType.ACCESS, hiddenCategory.getId(), null);
+
+        var hiddenTicket = new TicketReservationModification();
+        hiddenTicket.setAmount(1);
+        hiddenTicket.setTicketCategoryId(hiddenCategory.getId());
+        var publicTickets = new TicketReservationModification();
+        publicTickets.setAmount(2);
+        publicTickets.setTicketCategoryId(publicCategory.getId());
+        var tickets = List.of(new TicketReservationWithOptionalCodeModification(hiddenTicket, Optional.empty()),
+            new TicketReservationWithOptionalCodeModification(publicTickets, Optional.empty()));
+
+        // 3 tickets in total, but only one of them uses the access code
+        String reservationId = ticketReservationManager.createTicketReservation(event, tickets, Collections.emptyList(), DateUtils.addDays(new Date(), 1), Optional.of(ACCESS_CODE), Locale.ENGLISH, false, null);
+        assertEquals(3, ticketReservationManager.orderSummaryForReservationId(reservationId, event).getTicketAmount());
+    }
+
+    @Test
     public void testAccessCodeReleaseTickets() {
         var triple = testTicketsWithAccessCode();
         TicketReservationModification trTooMuch = new TicketReservationModification();
