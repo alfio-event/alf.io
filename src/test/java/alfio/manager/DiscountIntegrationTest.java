@@ -235,7 +235,7 @@ class DiscountIntegrationTest extends BaseIntegrationTest {
             try {
                 reserve(event, tickets(category, 3));
                 return true;
-            } catch (TooManyTicketsForDiscountCodeException e) {
+            } catch (TooManyTicketsForDiscountCodeException _) {
                 return false;
             }
         };
