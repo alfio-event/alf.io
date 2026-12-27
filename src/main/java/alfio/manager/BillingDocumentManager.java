@@ -141,6 +141,10 @@ public class BillingDocumentManager {
         return billingDocumentRepository.findByIdAndReservationId(doc.getKey(), reservation.getId()).orElseThrow(IllegalStateException::new);
     }
 
+    public boolean hasValidInvoiceOrReceipt(String reservationId) {
+        return billingDocumentRepository.existsValidInvoiceOrReceiptByReservationId(reservationId);
+    }
+
     @Transactional
     public BillingDocument getOrCreateBillingDocument(PurchaseContext purchaseContext, TicketReservation reservation, String username, OrderSummary orderSummary) {
         return internalGetOrCreate(purchaseContext, reservation, username, orderSummary);

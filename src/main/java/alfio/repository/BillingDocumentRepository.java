@@ -36,6 +36,9 @@ public interface BillingDocumentRepository {
     @Query("select * from billing_document where reservation_id_fk = :reservationId and status = 'VALID' order by generation_ts desc limit 1")
     Optional<BillingDocument> findLatestByReservationId(@Bind("reservationId") String reservationId);
 
+    @Query("select exists(select 1 from billing_document where reservation_id_fk = :reservationId and status = 'VALID' and type in ('INVOICE', 'RECEIPT'))")
+    boolean existsValidInvoiceOrReceiptByReservationId(@Bind("reservationId") String reservationId);
+
     @Query("select * from billing_document where reservation_id_fk = :reservationId and id = :id")
     Optional<BillingDocument> findByIdAndReservationId(@Bind("id") long documentId, @Bind("reservationId") String reservationId);
 

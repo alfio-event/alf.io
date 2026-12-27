@@ -235,7 +235,7 @@ public class ReservationApiV2Controller {
                 formattedExpirationDate,
                 reservation.getInvoiceNumber(),
                 reservation.isInvoiceRequested(),
-                reservation.getHasInvoiceOrReceiptDocument(),
+                reservation.getHasInvoiceOrReceiptDocument() || billingDocumentManager.hasValidInvoiceOrReceipt(reservation.getId()),
                 reservation.getHasBeenPaid(),
                 tokenAcquired,
                 selectedPaymentProxy != null ? selectedPaymentProxy : reservation.getPaymentMethod(),

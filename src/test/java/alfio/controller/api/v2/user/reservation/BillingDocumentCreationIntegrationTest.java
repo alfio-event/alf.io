@@ -178,6 +178,21 @@ class BillingDocumentCreationIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    void reservationInfoDetectsBillingDocumentWithoutLegacyInvoiceModel() {
+        var reservationId = createReservation(form -> form.setInvoiceRequested(false));
+        confirmPaymentForReservation(reservationId);
+
+        var reservation = ticketReservationManager.findById(reservationId).orElseThrow();
+        assertNull(reservation.getInvoiceModel());
+        assertEquals(1, billingDocumentRepository.findAllByReservationId(reservationId).size());
+
+        var response = reservationApiV2Controller.getReservationInfo(reservationId, null);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertTrue(response.getBody().isInvoiceOrReceiptDocumentPresent());
+    }
+
+    @Test
     void cancelReservationGeneratesCreditNote() {
         var reservationId = createReservation(form -> {
             form.setInvoiceRequested(true);
