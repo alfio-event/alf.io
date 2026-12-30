@@ -105,7 +105,7 @@ abstract class BaseE2ETest {
         adminConsole.login();
         adminConsole.publishEventWithApi(slug);
         // the test starts as an anonymous user
-        browserWebDriver.driver.manage().deleteAllCookies();
+        adminConsole.dropSession();
     }
 
     /**

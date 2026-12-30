@@ -58,6 +58,8 @@ class AdminConsole {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AdminConsole.class);
     private static final String LOGO_RESOURCE = "/images/sample-logo.png";
+    // a static file: it sends no request to the server after it has loaded
+    private static final String PAGE_WITHOUT_REQUESTS = "/resources/images/alfio-logo.svg";
 
     private final WebDriver driver;
     private final WebDriverWait wait;
@@ -90,7 +92,21 @@ class AdminConsole {
         driver.findElement(By.id("username")).sendKeys(username);
         driver.findElement(By.id("password")).sendKeys(password);
         driver.findElement(By.cssSelector("form[name=loginForm] button[type=submit]")).click();
-        wait.until(urlContains("/admin"));
+        new WebDriverWait(driver, Duration.ofSeconds(30))
+            .withMessage(() -> "login not completed. Page content: " + driver.findElement(By.tagName("body")).getText())
+            .until(urlContains("/admin"));
+    }
+
+    /**
+     * Drops the session without going through the logout of the admin: the browser becomes an anonymous user.
+     * <p>
+     * The admin is left before its cookies are deleted. A request the admin sends without the session cookie makes
+     * the server open a new session: if its cookie reaches the browser after the one of the login page, the login
+     * form is submitted with the CSRF token of another session, and the server refuses it.
+     */
+    void dropSession() {
+        driver.navigate().to(serverBaseUrl + PAGE_WITHOUT_REQUESTS);
+        driver.manage().deleteAllCookies();
     }
 
     void logout() {

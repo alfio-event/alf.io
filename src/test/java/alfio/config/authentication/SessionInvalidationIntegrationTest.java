@@ -169,6 +169,21 @@ class SessionInvalidationIntegrationTest {
         assertEquals(user.getUsername(), principalName);
     }
 
+    /**
+     * A new session would get a new cookie, replacing the one of a login page loaded in the meantime:
+     * the login form would then be refused, since its CSRF token belongs to another session
+     */
+    @Test
+    void refusedApiCallDoesNotOpenASession() throws Exception {
+        var browser = new Browser();
+
+        assertEquals(401, browser.get(CURRENT_USER_URL));
+
+        assertEquals(List.of(), browser.cookieNames(), "no cookie expected, in particular the one of a new session");
+        var sessions = jdbcTemplate.queryForObject("select count(*) from alfio_spring_session", Map.of(), Integer.class);
+        assertEquals(0, sessions);
+    }
+
     @Test
     void passwordResetByAnAdministratorClosesTheSessionsOfTheUser() throws Exception {
         var browser = new Browser();
@@ -273,6 +288,10 @@ class SessionInvalidationIntegrationTest {
             var masked = new byte[token.length * 2];
             System.arraycopy(token, 0, masked, token.length, token.length);
             return Base64.getUrlEncoder().encodeToString(masked);
+        }
+
+        List<String> cookieNames() {
+            return cookies.getCookieStore().getCookies().stream().map(HttpCookie::getName).sorted().toList();
         }
 
         private String cookie(String name) {

@@ -272,7 +272,12 @@ abstract class AbstractFormBasedWebSecurity {
             HttpServletRequest req = (HttpServletRequest) servletRequest;
             HttpServletResponse res = (HttpServletResponse) servletResponse;
             var reqUri = req.getRequestURI();
-            if ((reqUri.startsWith(API_V2_PUBLIC_PATH) || reqUri.startsWith(ADMIN_API) || reqUri.startsWith("/api/v2/admin/") || reqUri.equals(AUTHENTICATION_STATUS)) && "GET".equalsIgnoreCase(req.getMethod())) {
+            boolean adminApi = reqUri.startsWith(ADMIN_API) || reqUri.startsWith("/api/v2/admin/");
+            // reading the token opens a session when there is none. A call to the admin API without a session is
+            // refused anyway: if it opened one, its cookie would replace the one of a login page loaded
+            // in the meantime, and the login form would be refused
+            boolean adminApiWithoutSession = adminApi && req.getSession(false) == null;
+            if ((reqUri.startsWith(API_V2_PUBLIC_PATH) || adminApi || reqUri.equals(AUTHENTICATION_STATUS)) && "GET".equalsIgnoreCase(req.getMethod()) && !adminApiWithoutSession) {
                 CsrfToken token = (CsrfToken) req.getAttribute(CSRF_PARAM_NAME);
                 if (token != null) {
                     String csrfToken = token.getToken();

@@ -102,7 +102,8 @@ class ReservationFlow {
             selectElement(invoiceRequested.getFirst(), browserWebDriver);
         }
 
-        scrollTo(driver, driver.findElement(By.id("invoiceTypePrivate"))).click();
+        // the invoice form is still being laid out when it appears: a native click may land on another element
+        clickWithJs(driver, scrollTo(driver, driver.findElement(By.id("invoiceTypePrivate"))));
         driver.findElement(By.id("billingAddressLine1")).sendKeys("Bahnhofstrasse 1");
         driver.findElement(By.id("billingAddressZip")).sendKeys("8000");
         driver.findElement(By.id("billingAddressCity")).sendKeys("Zürich");
