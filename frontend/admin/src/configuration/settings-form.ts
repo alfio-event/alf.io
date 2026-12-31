@@ -743,7 +743,7 @@ export class SettingsForm extends LitElement {
             return html`
                 <sl-alert open variant="primary">
                     <sl-icon slot="icon" name="info-circle"></sl-icon>
-                    ${t('admin.settings.read-only', levelDescription(data.level))}
+                    ${readOnlyMessage(data.level)}
                 </sl-alert>
             `;
         }
@@ -1670,14 +1670,14 @@ function splitList(value: string): string[] {
     return (value ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '');
 }
 
-export function levelDescription(level: SettingsLevel): string {
+function readOnlyMessage(level: SettingsLevel): string {
     if (level.type === 'ORGANIZATION') {
-        return level.organizationName;
+        return t('admin.settings.read-only', level.organizationName);
     }
     if (level.type === 'EVENT') {
-        return level.eventDisplayName;
+        return t('admin.settings.read-only', level.eventDisplayName);
     }
-    return t('admin.settings.the-system');
+    return t('admin.settings.read-only.system');
 }
 
 declare global {

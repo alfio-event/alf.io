@@ -253,7 +253,7 @@ export class AdditionalItemList extends LitElement {
                 }, html`
                     <div class="item-body">
                         ${detailList([
-                            { label: t('admin.statistics.confirmed'), value: html`<span class="text-success">${formatSoldCount(listData, item.id)}</span>` },
+                            { label: t('admin.additional-items.confirmed'), value: html`<span class="text-success">${formatSoldCount(listData, item.id)}</span>` },
                             { label: t('admin.additional-items.inception'), value: html`<alfio-format-date .date=${item.inception} time-zone=${model.event.timeZone}></alfio-format-date>` },
                             { label: t('admin.additional-items.expiration'), value: html`<alfio-format-date .date=${item.expiration} time-zone=${model.event.timeZone}></alfio-format-date>` },
                             { label: t('admin.category-dialog.price'), value: this.showItemPrice(item) },

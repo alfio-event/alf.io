@@ -271,7 +271,7 @@ ${t('admin.csv-import.specs.one-of', field.name, allowedValues(field).join(', ')
                     `)}
                     <thead>
                         <tr>
-                            <th>${t('admin.common.name')}</th>
+                            <th>${t('admin.common.full-name')}</th>
                             <th>${t('admin.common.email-short')}</th>
                             <th>${t('admin.reservation-create.language')}</th>
                             ${when(hasReference, () => html`<th>${t('admin.attendees-import.reference')}</th>`)}

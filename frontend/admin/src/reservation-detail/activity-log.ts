@@ -59,12 +59,12 @@ const ACTIVITY_TYPES: Record<string, ActivityType> = {
 
     UPDATE_TICKET: { describe: (w) => t('admin.activity.update-ticket', w.names), icon: 'pencil', tone: 'neutral', category: 'attendees' },
     UPDATE_TICKET_METADATA: { describe: (w) => t('admin.activity.update-ticket-metadata', w.names), icon: 'pencil', tone: 'neutral', category: 'attendees' },
-    TICKET_HOLDER_CHANGED: { describe: (w) => t('admin.activity.ticket-holder-changed', ticketOf(w)), icon: 'person-check', tone: 'primary', category: 'attendees' },
-    CANCEL_TICKET: { describe: (w) => t('admin.activity.cancel-ticket', ticketOf(w)), icon: 'x-circle', tone: 'danger', category: 'attendees' },
+    TICKET_HOLDER_CHANGED: { describe: (w) => t('admin.activity.ticket-holder-changed', { count: w.count, 1: w.names }), icon: 'person-check', tone: 'primary', category: 'attendees' },
+    CANCEL_TICKET: { describe: (w) => t('admin.activity.cancel-ticket', { count: w.count, 1: w.names }), icon: 'x-circle', tone: 'danger', category: 'attendees' },
     UPDATE_TICKET_CATEGORY: { describe: (w) => t('admin.activity.update-ticket-category', w.names), icon: 'ticket-perforated', tone: 'neutral', category: 'attendees' },
-    TAG_TICKET: { describe: (w) => t('admin.activity.tag-ticket', ticketOf(w, false)), icon: 'tag', tone: 'neutral', category: 'attendees' },
-    UNTAG_TICKET: { describe: (w) => t('admin.activity.untag-ticket', ticketOf(w, false)), icon: 'tag', tone: 'neutral', category: 'attendees' },
-    GROUP_MEMBER_ACQUIRED: { describe: (w) => t('admin.activity.group-member-acquired', ticketOf(w)), icon: 'people', tone: 'neutral', category: 'attendees' },
+    TAG_TICKET: { describe: (w) => t('admin.activity.tag-ticket', { count: w.count, 1: w.names }), icon: 'tag', tone: 'neutral', category: 'attendees' },
+    UNTAG_TICKET: { describe: (w) => t('admin.activity.untag-ticket', { count: w.count, 1: w.names }), icon: 'tag', tone: 'neutral', category: 'attendees' },
+    GROUP_MEMBER_ACQUIRED: { describe: (w) => t('admin.activity.group-member-acquired', { count: w.count, 1: w.names }), icon: 'people', tone: 'neutral', category: 'attendees' },
 
     CHECK_IN: { describe: (w) => t('admin.activity.check-in', w.names), icon: 'door-open', tone: 'success', category: 'check-in' },
     MANUAL_CHECK_IN: { describe: (w) => t('admin.activity.manual-check-in', w.names), icon: 'door-open', tone: 'success', category: 'check-in' },
@@ -120,7 +120,7 @@ const PROPERTY_LABELS: Record<string, string> = {
 const VALUE_LABELS: Record<string, string> = {
     PENDING: t('admin.allocation.pending'),
     TO_BE_PAID: t('admin.activity.status.to-be-paid'),
-    ACQUIRED: t('admin.statistics.confirmed'),
+    ACQUIRED: t('admin.activity.status.confirmed'),
     CHECKED_IN: t('admin.allocation.checked-in'),
     CANCELLED: t('admin.ticket-status.cancelled'),
     RELEASED: t('admin.ticket-status.released'),
@@ -137,13 +137,6 @@ const STATUS_TONES: Record<string, Tone> = {
 const WARNINGS: Record<string, (params: string[]) => string> = {
     'error.STEP_2_EMAIL_TYPO': (params) => t('admin.activity.warning.email-typo', params[0]),
 };
-
-function ticketOf(who: Who, capitalized = true): string {
-    if (capitalized) {
-        return t('admin.activity.ticket-of', { count: who.count, 1: who.names });
-    }
-    return t('admin.activity.ticket-of-lowercase', { count: who.count, 1: who.names });
-}
 
 const CHECK_IN_TYPES = ['CHECK_IN', 'MANUAL_CHECK_IN', 'REVERT_CHECK_IN', 'BADGE_SCAN'];
 
@@ -423,7 +416,7 @@ function toActivities(entries: AuditEntry[], attendees: Map<string, string>, cur
         let title = activity.type.describe(who);
         let type = activity.type;
         if (activity.status != null) {
-            title = t('admin.activity.ticket-status', ticketOf(who), activity.status);
+            title = t('admin.activity.ticket-status', { count: who.count, 1: who.names, 2: activity.status });
             type = { ...type, icon: 'ticket-perforated', tone: STATUS_TONES[activity.status] ?? type.tone };
         } else if (activity.entries[0].eventType === 'UPDATE_TICKET' && activity.changes.every(change => change.before == null)) {
             // nothing has been overwritten

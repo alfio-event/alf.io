@@ -764,12 +764,12 @@ export class PromoCode extends LitElement {
     }
 
     private codeStatus(code: PromoCodeWithUsage) {
-        if (code.expired) return {label: t('admin.event.status.expired'), icon: 'clock-history', color: 'text-muted'};
+        if (code.expired) return {label: t('admin.promo-code.status.expired'), icon: 'clock-history', color: 'text-muted'};
         if (code.maxUsage != null && code.useCount != null && code.useCount >= code.maxUsage) {
             return {label: t('admin.promo-code.status.used-up'), icon: 'check-circle', color: 'text-muted'};
         }
         if (code.currentlyValid) {
-            return {label: t('admin.categories.filter.active'), icon: 'check-circle', color: 'text-success'};
+            return {label: t('admin.promo-code.status.active'), icon: 'check-circle', color: 'text-success'};
         }
         return {label: t('admin.promo-code.status.scheduled'), icon: 'clock', color: 'text-muted'};
     }

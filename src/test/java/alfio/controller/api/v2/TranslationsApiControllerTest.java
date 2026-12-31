@@ -28,6 +28,7 @@ import org.springframework.mock.env.MockEnvironment;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -61,10 +62,13 @@ class TranslationsApiControllerTest {
     void adminTranslationsFallBackToEnglishAndAreReadyForTheFrontend() {
         var translations = controller().getAdminTranslations("de").getBody();
 
-        // placeholders converted for i18next; the keys without German translation come from the English file
+        // placeholders converted for i18next
         assertEquals("{{0}} von {{1}} bis {{2}}", translations.get("event-days.same-day"));
-        assertEquals("Save", translations.get("admin.common.save"));
         assertEquals("de-DE", translations.get("locale"));
+
+        // the keys without translation come from the English file: Japanese has no translation file at all
+        var untranslated = Objects.requireNonNull(controller().getAdminTranslations("ja").getBody());
+        assertEquals("Save", untranslated.get("admin.common.save"));
     }
 
     @Test

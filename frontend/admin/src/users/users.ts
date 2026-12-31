@@ -417,7 +417,7 @@ export class Users extends LitElement {
         return html`
             ${sectionCard({
                 icon: 'check-circle',
-                title: t('admin.categories.filter.active'),
+                title: t('admin.users.active'),
                 badge: html`<sl-badge variant="success" pill>${enabledUsers.length}</sl-badge>`,
                 className: 'active-users',
             }, html`<div class="table-responsive">${this.renderUsersTable(enabledUsers)}</div>`)}
@@ -622,7 +622,7 @@ ${tHtml('admin.users.bulk.name', html`<span class="text-success">name</span>`)}<
         if (filtered.length === 0) {
             return emptyState(this.entityTexts().none);
         }
-        let nameLabel = t('admin.common.name');
+        let nameLabel = t('admin.common.full-name');
         if (this.type === 'apikey') {
             nameLabel = t('admin.common.description');
         }

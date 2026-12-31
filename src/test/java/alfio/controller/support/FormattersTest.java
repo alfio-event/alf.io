@@ -20,7 +20,6 @@ import alfio.model.ContentLanguage;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSources;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 
@@ -30,10 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Properties;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -108,6 +104,34 @@ class FormattersTest {
                 assertDoesNotThrow(() -> new MessageFormat(text, language.locale()), () -> file + ": " + key + " is not a valid MessageFormat: " + text);
             }
         }
+    }
+
+    /**
+     * MessageFormat accepts a single apostrophe, so {@link #everyTextIsAValidMessageFormat()} does not catch it: it
+     * reads it as the start of a quoted section and drops it, and "L'événement" is shown as "Lévénement". An
+     * apostrophe is written twice ("L''événement"), also in a text without placeholders.
+     */
+    @Test
+    void everyApostropheIsWrittenTwice() throws IOException {
+        var singleApostrophes = new ArrayList<String>();
+        for (var language : ContentLanguage.ALL_LANGUAGES) {
+            var fileName = "/alfio/i18n/public_" + language.getLanguage() + ".properties";
+            if (language.equals(ContentLanguage.ENGLISH)) {
+                fileName = "/alfio/i18n/public.properties";
+            }
+            var properties = new Properties();
+            try (var stream = getClass().getResourceAsStream(fileName)) {
+                assertNotNull(stream, fileName + " not found");
+                properties.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+            }
+            for (var key : properties.stringPropertyNames()) {
+                var text = properties.getProperty(key);
+                if (text.replace("''", "").contains("'")) {
+                    singleApostrophes.add(fileName + ": " + key + " = " + text);
+                }
+            }
+        }
+        assertEquals(List.of(), singleApostrophes, "write these apostrophes twice ('')");
     }
 
     @Test

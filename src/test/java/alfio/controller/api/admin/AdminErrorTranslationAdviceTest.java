@@ -73,7 +73,8 @@ class AdminErrorTranslationAdviceTest {
     void fallsBackToEnglishWhenTheLanguageHasNoTranslation() {
         var result = Result.<String>error(ErrorCode.ReservationError.NOT_FOUND);
 
-        assertEquals("No reservation has been found", advice.translate(result, Locale.GERMAN).getFirstErrorOrNull().getDescription());
+        // Japanese has no translation file
+        assertEquals("No reservation has been found", advice.translate(result, Locale.JAPANESE).getFirstErrorOrNull().getDescription());
     }
 
     @Test

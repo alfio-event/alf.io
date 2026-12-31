@@ -171,7 +171,7 @@ export class BulkConfirmation extends LitElement {
 
     private renderStatus(result: BulkConfirmationResult): TemplateResult {
         if (result.left) {
-            return html`<sl-icon class="status-success" name="check-circle-fill" label=${t('admin.statistics.confirmed')}></sl-icon>`;
+            return html`<sl-icon class="status-success" name="check-circle-fill" label=${t('admin.bulk-confirmation.status.confirmed')}></sl-icon>`;
         }
         return html`<sl-icon class="status-error" name="exclamation-triangle-fill" label=${t('admin.bulk-confirmation.failed')}></sl-icon>`;
     }

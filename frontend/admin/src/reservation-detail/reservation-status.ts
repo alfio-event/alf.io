@@ -14,7 +14,7 @@ const STATUSES: Record<ReservationStatus, StatusBadgeConfig> = {
     COMPLETE: { label: t('admin.reservation-status.complete'), variant: 'success', icon: 'check2' },
     STUCK: { label: t('admin.reservation-status.stuck'), variant: 'danger', icon: 'exclamation-triangle' },
     CREDIT_NOTE_ISSUED: { label: t('admin.reservation-status.credit-note-issued'), variant: 'neutral', icon: 'arrow-counterclockwise' },
-    CANCELLED: { label: t('admin.ticket-status.cancelled'), variant: 'neutral', icon: 'x-circle' },
+    CANCELLED: { label: t('admin.reservation-status.cancelled'), variant: 'neutral', icon: 'x-circle' },
 };
 
 /**

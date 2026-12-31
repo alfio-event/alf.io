@@ -166,7 +166,7 @@ export class WaitingList extends LitElement {
                 <table class="table table-striped table-stacked">
                     <thead>
                         <tr>
-                            <th>${t('admin.common.name')}</th>
+                            <th>${t('admin.common.full-name')}</th>
                             <th class="hide-small">${t('admin.common.email-short')}</th>
                             <th class="hide-small">${t('admin.category-select.label')}</th>
                             <th class="hide-small">${t('admin.reservation-create.language')}</th>

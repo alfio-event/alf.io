@@ -562,8 +562,12 @@ Every text a user can see comes from the translation files, through `t()` and th
 - The server chooses the language: the one picked in the user menu (`?lang=de`, kept in the session), otherwise
   the browser's, otherwise English. The page loads the texts once, before the first render, so `t()` also works in
   constants at module level.
-- Keys: `admin.<area>.<screen>.<element>`, e.g. `admin.group.csv.empty`. Before adding a key, look for the same
-  English text: `admin.common.*` has the shared ones (`admin.common.save`, `admin.common.cancel`, …).
+- Keys: `admin.<area>.<screen>.<element>`, e.g. `admin.group.csv.empty`. `admin.common.*` has the shared ones
+  (`admin.common.save`, `admin.common.cancel`, …).
+- Reuse a key only for the same kind of thing in the same role, not because the English text is the same. Other
+  languages have genders and separate words: "Name" of a person (`admin.common.full-name`) and of a category
+  (`admin.common.name`), "Cancelled" for a ticket and for a reservation, "Active" as the status of one promo code
+  and as the title of a list of users each need their own key.
 - Write keys as literal strings, so that `i18n-keys.test.ts` checks that they exist. To choose among several keys,
   keep them in a map of `i18nKey()` values, never build them (`'admin.status.' + status`):
 
@@ -576,7 +580,10 @@ Every text a user can see comes from the translation files, through `t()` and th
   ```
 
 - Values go in placeholders, `{0}`, `{1}`, …: `t('admin.group.deleted', name)` for `Group {0} successfully deleted`.
-  Keep the sentence whole, so that translators can move the values: never join pieces of text.
+  Keep the sentence whole, so that translators can move the values: never join pieces of text, and never pass a
+  translated fragment ("ticket of {0}", "the system", "3 invoices") as the value of another text. Write one whole
+  sentence per case instead (`admin.settings.read-only` and `admin.settings.read-only.system`), with plurals where
+  a count changes the words.
 - Markup goes in the values, never in the text: ``tHtml('admin.extensions.delete.text', html`<b>${name}</b>`)`` for
   `The extension {0} will be removed.` No `unsafeHTML`.
 - Plurals: one key per form, `_one` and `_other` (`admin.group.csv.imported_one`, `…_other`), where `{0}` is the

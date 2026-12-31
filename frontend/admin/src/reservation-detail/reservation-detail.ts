@@ -721,7 +721,7 @@ export class ReservationDetailPage extends LitElement {
             () => renderDetailList([
                 { label: t('admin.common.customer'), value: this.customerTypeLabel(data.descriptor) },
                 isCompany(data.descriptor) && { label: t('admin.reservation.company'), value: html`<strong>${data.descriptor.additionalInfo?.billingAddressCompany ?? ''}</strong>` },
-                { label: t('admin.common.name'), value: formatFullName(reservation) },
+                { label: t('admin.common.full-name'), value: formatFullName(reservation) },
                 { label: t('admin.common.email'), value: reservation.email },
                 { label: t('admin.reservation-create.language'), value: reservation.userLanguage },
                 !!reservation.vatNr && { label: t('admin.reservation.tax-id'), value: reservation.vatNr },
@@ -1084,7 +1084,7 @@ export class ReservationDetailPage extends LitElement {
                     </sl-button>
                 </div>
             `)}
-            ${sectionCard({ icon: 'receipt', title: t('admin.categories.filter.active'), badge: html`<sl-badge variant="primary" pill>${valid.length}</sl-badge>` },
+            ${sectionCard({ icon: 'receipt', title: t('admin.reservation.billing.active'), badge: html`<sl-badge variant="primary" pill>${valid.length}</sl-badge>` },
                 this.billingDocumentsTable(data, valid, (document) => html`
                     <sl-button size="small" variant="danger" outline ?disabled=${this.busy}
                                @click=${() => this.invalidateDocument(document)}>

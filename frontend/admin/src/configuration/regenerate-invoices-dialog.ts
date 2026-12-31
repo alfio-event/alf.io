@@ -16,7 +16,7 @@ import {
     validatedInput,
 } from '../components/form-validation.ts';
 import {base, dialog, form, modernLayout, row, textColors} from '../styles.ts';
-import { t, tHtml } from '../service/i18n';
+import { formatNumber, t, tHtmlPlural } from '../service/i18n';
 
 interface PeriodValues {
     from: string;
@@ -159,11 +159,8 @@ export class RegenerateInvoicesDialog extends LitElement {
         if (this.matching.length === 0) {
             return html`<p class="matching text-muted" id="matching-invoices">${t('admin.regenerate-invoices.none')}</p>`;
         }
-        let label = t('admin.regenerate-invoices.count', { count: this.matching.length });
-        if (this.matching.length === 1) {
-            label = t('admin.regenerate-invoices.count', { count: 1 });
-        }
-        return html`<p class="matching" id="matching-invoices">${tHtml('admin.regenerate-invoices.will-be-regenerated', html`<strong>${label}</strong>`)}</p>`;
+        const count = this.matching.length;
+        return html`<p class="matching" id="matching-invoices">${tHtmlPlural('admin.regenerate-invoices.will-be-regenerated', count, html`<strong>${formatNumber(count)}</strong>`)}</p>`;
     }
 
     // the period searched last

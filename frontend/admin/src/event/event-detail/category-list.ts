@@ -437,7 +437,7 @@ export class EventCategories extends LitElement {
                     </sl-checkbox>
                     <sl-checkbox class="filter-expired" ?checked=${this.selection.expired}
                                  @sl-change=${(e: Event) => { this.selection = {...this.selection, expired: (e.target as HTMLInputElement).checked}; }}>
-                        ${t('admin.event.status.expired')} <sl-badge variant="neutral" pill class="selection-count">${expiredCount}</sl-badge>
+                        ${t('admin.categories.filter.expired')} <sl-badge variant="neutral" pill class="selection-count">${expiredCount}</sl-badge>
                     </sl-checkbox>
                     <sl-input class="list-search label-hidden" label=${t('admin.categories.filter')} type="search" placeholder=${t('admin.categories.filter.placeholder')} clearable
                               .value=${this.selection.freeText}
@@ -508,7 +508,7 @@ export class EventCategories extends LitElement {
         const needsAttention = (category.containingOrphans ?? false) || (category.containingStuckTickets ?? false);
         const badgeRow = html`
             <span class="category-badges">
-                ${when(category.expired, () => html`<sl-badge variant="neutral" pill>${t('admin.event.status.expired')}</sl-badge>`, () => nothing)}
+                ${when(category.expired, () => html`<sl-badge variant="neutral" pill>${t('admin.categories.status.expired')}</sl-badge>`, () => nothing)}
                 ${when(category.accessRestricted, () => html`<sl-badge variant="neutral" pill class="unlisted-badge"><sl-icon name="eye-slash" aria-hidden="true"></sl-icon>${t('admin.event.status.unlisted')}</sl-badge>`, () => nothing)}
                 ${when(event.format === 'HYBRID' && category.ticketAccessType === 'ONLINE', () => html`<sl-badge variant="primary" pill>${t('admin.event.format.online')}</sl-badge>`, () => nothing)}
             </span>
@@ -823,7 +823,7 @@ export class EventCategories extends LitElement {
             } else if (token.status === 'PENDING') {
                 status = t('admin.allocation.pending');
             } else if (token.status === 'TAKEN') {
-                status = t('admin.statistics.confirmed');
+                status = t('admin.categories.invitation-codes.taken');
             } else {
                 status = token.status;
             }

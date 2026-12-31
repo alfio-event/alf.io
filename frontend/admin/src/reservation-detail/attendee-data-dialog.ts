@@ -81,15 +81,20 @@ export class AttendeeDataDialog extends PromptDialog<boolean> {
 
     render(): TemplateResult {
         const ticket = this.request?.ticket;
-        let name = '';
+        let title = '';
         if (ticket != null) {
-            name = formatFullName(ticket) || ticket.email || t('admin.attendee-data.the-attendee');
+            const name = formatFullName(ticket) || ticket.email;
+            if (name) {
+                title = t('admin.reservation.attendee-data.title', name);
+            } else {
+                title = t('admin.reservation.attendee-data.title.unnamed');
+            }
         }
         return html`
-            <sl-dialog class="responsive-dialog" label=${t('admin.reservation.attendee-data.title', name)}
+            <sl-dialog class="responsive-dialog" label=${title}
                        @sl-request-close=${this.onRequestClose}
                        @sl-after-hide=${this.afterHide}>
-                ${dialogTitle('card-list', t('admin.reservation.attendee-data.title', name), t('admin.attendee-data.help'))}
+                ${dialogTitle('card-list', title, t('admin.attendee-data.help'))}
                 ${this.renderBody()}
                 <div slot="footer">
                     <sl-divider></sl-divider>
