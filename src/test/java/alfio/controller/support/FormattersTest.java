@@ -134,6 +134,21 @@ class FormattersTest {
         assertEquals(List.of(), singleApostrophes, "write these apostrophes twice ('')");
     }
 
+    /**
+     * The credits must be visible in every language. A language which does not define them shows the English text.
+     */
+    @Test
+    void creditsAreNotEmpty() {
+        var messageSource = new ResourceBundleMessageSource();
+        messageSource.setBasename("alfio.i18n.public");
+        messageSource.setFallbackToSystemLocale(false);
+        var languagesWithoutCredits = ContentLanguage.ALL_LANGUAGES.stream()
+            .filter(language -> messageSource.getMessage("alfio.credits", null, language.locale()).isBlank())
+            .map(ContentLanguage::getLanguage)
+            .toList();
+        assertEquals(List.of(), languagesWithoutCredits, "'alfio.credits' is empty for these languages");
+    }
+
     @Test
     void getFormattedLink() {
         var messageSource = new ResourceBundleMessageSource();

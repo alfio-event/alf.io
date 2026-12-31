@@ -38,6 +38,7 @@ import alfio.util.Json;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.MessageSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -122,5 +123,30 @@ class MessageSourceManagerIntegrationTest extends BaseIntegrationTest {
         assertEquals("EVENT.vat", messageSourceManager.getMessageSourceFor(event).getMessage("common.vat", null, Locale.ENGLISH));
     }
 
+    @Test
+    public void testCreditsCannotBeOverridden() {
+        ensureConfiguration();
+        var credits = messageSourceManager.getRootMessageSource(false).getMessage("alfio.credits", null, Locale.ENGLISH);
+        var override = json.asJsonString(Map.of("en", Map.of("alfio.credits", "custom credits", "common.vat", "GST")));
 
+        configurationRepository.insert("TRANSLATION_OVERRIDE", override, "");
+        assertCreditsNotOverridden(credits, messageSourceManager.getRootMessageSource());
+        var bundle = messageSourceManager.getBundleAsMap("alfio.i18n.public", true, "en", MessageSourceManager.PUBLIC_FRONTEND);
+        assertEquals(credits, bundle.get("alfio.credits"));
+
+        configurationRepository.insertOrganizationLevel(event.getOrganizationId(), "TRANSLATION_OVERRIDE", override, "");
+        configurationRepository.insertEventLevel(event.getOrganizationId(), event.getId(), "TRANSLATION_OVERRIDE", override, "");
+        assertCreditsNotOverridden(credits, messageSourceManager.getMessageSourceFor(event));
+        assertCreditsNotOverridden(credits, messageSourceManager.getMessageSourceFor(event.getOrganizationId(), event.getId()));
+
+        // the public frontend applies this map on top of the bundle
+        var eventOverride = messageSourceManager.getMessageSourceForPurchaseContextAndOverride(event).getRight();
+        assertEquals(Map.of("en", Map.of("common.vat", "GST")), eventOverride);
+    }
+
+    private static void assertCreditsNotOverridden(String credits, MessageSource messageSource) {
+        assertEquals(credits, messageSource.getMessage("alfio.credits", null, Locale.ENGLISH));
+        // the other texts can still be customized
+        assertEquals("GST", messageSource.getMessage("common.vat", null, Locale.ENGLISH));
+    }
 }

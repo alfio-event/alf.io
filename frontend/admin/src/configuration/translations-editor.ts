@@ -23,6 +23,9 @@ import { t } from '../service/i18n';
 
 const PAGE_SIZE = 50;
 
+// texts that cannot be customized: the server ignores their customizations (see MessageSourceManager)
+const NOT_CUSTOMIZABLE = new Set(['alfio.credits']);
+
 interface TranslationsData {
     languages: ContentLanguage[];
     // the customizations of the levels above (system, organization), merged
@@ -267,7 +270,9 @@ export class TranslationsEditor extends LitElement {
     private rows(bundle: LanguageBundle): TranslationRow[] {
         const customized = this.customized?.[bundle.locale] ?? {};
         const search = this.search.trim().toLowerCase();
-        return Object.keys(bundle.texts).sort()
+        return Object.keys(bundle.texts)
+            .filter((key) => !NOT_CUSTOMIZABLE.has(key))
+            .sort()
             .map((key) => {
                 const standard = displayText(bundle.texts[key]);
                 const isCustomized = customized[key] !== undefined;

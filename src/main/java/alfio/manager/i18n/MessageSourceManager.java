@@ -45,6 +45,12 @@ public class MessageSourceManager {
      */
     public static final Predicate<String> PUBLIC_FRONTEND = key -> !key.startsWith("admin.");
 
+    /**
+     * Texts that cannot be customized: an override, at any level, is ignored.
+     * The admin hides them from the custom translations (see translations-editor.ts)
+     */
+    private static final Set<String> NOT_CUSTOMIZABLE = Set.of("alfio.credits");
+
     private static final Pattern ARGUMENT_FINDER = Pattern.compile("\\{+(\\d+)}+");
     private final CustomResourceBundleMessageSource messageSource;
     private final ConfigurationRepository configurationRepository;
@@ -63,6 +69,7 @@ public class MessageSourceManager {
         Map<String, Map<String, String>> override = purchaseContext.event()
             .map(event -> configurationRepository.getEventOverrideMessages(event.getOrganizationId(), event.getId()))
             .orElseGet(() -> configurationRepository.getOrganizationOverrideMessages(purchaseContext.getOrganizationId()));
+        override = removeNotCustomizable(override);
         return Pair.of(new MessageSourceWithOverride(messageSource, override), override);
     }
 
@@ -71,7 +78,7 @@ public class MessageSourceManager {
     }
 
     public MessageSource getMessageSourceFor(int orgId, int eventId) {
-        var override = configurationRepository.getEventOverrideMessages(orgId, eventId);
+        var override = removeNotCustomizable(configurationRepository.getEventOverrideMessages(orgId, eventId));
         return new MessageSourceWithOverride(messageSource, override);
     }
 
@@ -81,10 +88,23 @@ public class MessageSourceManager {
 
     public MessageSource getRootMessageSource(boolean withSystemOverride) {
         if (withSystemOverride) {
-            return new MessageSourceWithOverride(messageSource, configurationRepository.getSystemOverrideMessages());
+            var override = removeNotCustomizable(configurationRepository.getSystemOverrideMessages());
+            return new MessageSourceWithOverride(messageSource, override);
         } else {
             return messageSource;
         }
+    }
+
+    private static Map<String, Map<String, String>> removeNotCustomizable(Map<String, Map<String, String>> override) {
+        Map<String, Map<String, String>> result = new HashMap<>(override.size());
+        override.forEach((language, texts) -> {
+            if (texts != null) {
+                var customizable = new HashMap<>(texts);
+                customizable.keySet().removeAll(NOT_CUSTOMIZABLE);
+                result.put(language, customizable);
+            }
+        });
+        return result;
     }
 
     private static final String[] EMPTY_ARRAY = new String[]{};
