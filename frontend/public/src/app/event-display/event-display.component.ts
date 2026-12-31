@@ -18,6 +18,7 @@ import {AnalyticsService} from '../shared/analytics.service';
 import {ErrorDescriptor} from '../model/validated-response';
 import {SearchParams} from '../model/search-params';
 import {FeedbackService} from "../shared/feedback/feedback.service";
+import {limitSeats, SelectedSeat} from '../model/seat-selection';
 
 @Component({
   selector: 'app-event-display',
@@ -66,6 +67,13 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
 
   submitInProgress: boolean = false;
   refreshInProgress: boolean = false;
+
+  // the seats chosen in the seat picker, by ticket category id
+  selectedSeats: Map<number, string[]> = new Map();
+  // some of the chosen seats can no longer be bought and have been dropped
+  seatsRemoved = false;
+  // how many tickets can be bought in each category on sale, by category id
+  maxSeatsByCategory: Map<number, number> = new Map();
 
   // https://alligator.io/angular/reactive-forms-formarray-dynamic-fields/
 
@@ -145,6 +153,12 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
       }
     });
 
+    const maxSeatsByCategory = new Map<number, number>();
+    this.ticketCategories
+      .filter(tc => tc.saleableAndLimitNotReached)
+      .forEach(tc => maxSeatsByCategory.set(tc.id, tc.maximumSaleableTickets));
+    this.maxSeatsByCategory = maxSeatsByCategory;
+
     this.supplementCategories = itemsByCat.additionalServices.filter(e => e.type === 'SUPPLEMENT');
     this.donationCategories = itemsByCat.additionalServices.filter(e => e.type === 'DONATION');
 
@@ -182,6 +196,15 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
     const request = reservation;
     if (reservation.additionalService != null && reservation.additionalService.length > 0) {
       request.additionalService = reservation.additionalService.filter(as => (as.amount != null && as.amount > 0) || (as.quantity != null && as.quantity > 0));
+    }
+    if (this.seatSelectionEnabled) {
+      request.reservation = reservation.reservation.map(item => {
+        const seats = this.selectedSeats.get(item.ticketCategoryId);
+        if (seats == null) {
+          return item;
+        }
+        return {...item, seats};
+      });
     }
     this.reservationService.reserveTickets(eventShortName, request, this.translate.currentLang).subscribe({
         next: res => {
@@ -289,6 +312,7 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
       this.reservationForm.get('promoCode').setValue(promoCode);
       this.reservationForm.setControl('reservation', this.formBuilder.array(this.createItems(itemsByCat.ticketCategories)));
       this.applyItemsByCat(itemsByCat);
+      this.applySelectedSeats();
       this.eventCode = eventCode;
       if (eventCode != null) {
         this.scrollToTickets();
@@ -332,6 +356,49 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
     return (this.event.mapUrl?.length > 0) && !this.isEventOnline;
   }
 
+  get seatSelectionEnabled(): boolean {
+    return this.event.seatSelectionConfiguration?.enabled === true;
+  }
+
+  get selectedSeatIds(): string[] {
+    return Array.from(this.selectedSeats.values()).flat();
+  }
+
+  /**
+   * The seat picker has sent the chosen seats: they replace the previous ones,
+   * and the number of tickets of each category is the number of its seats
+   */
+  handleSeatsSelected(seats: SelectedSeat[]): void {
+    const selectedSeats = new Map<number, string[]>();
+    seats.forEach(seat => {
+      const categorySeats = selectedSeats.get(seat.ticketCategoryId) ?? [];
+      categorySeats.push(seat.seatId);
+      selectedSeats.set(seat.ticketCategoryId, categorySeats);
+    });
+    this.selectedSeats = selectedSeats;
+    this.seatsRemoved = false;
+    this.globalErrors = [];
+    this.applySelectedSeats();
+    this.selectionChange();
+  }
+
+  private applySelectedSeats(): void {
+    if (!this.seatSelectionEnabled) {
+      return;
+    }
+    const items = this.reservationForm.get('reservation') as UntypedFormArray;
+    // when the categories are reloaded, a category can disappear (e.g. an access code is removed) or allow fewer tickets
+    const previousCount = this.selectedSeatIds.length;
+    this.selectedSeats = limitSeats(this.selectedSeats, this.maxSeatsByCategory);
+    if (this.selectedSeatIds.length < previousCount) {
+      this.seatsRemoved = true;
+    }
+    items.controls.forEach(item => {
+      const seats = this.selectedSeats.get(item.get('ticketCategoryId').value) ?? [];
+      item.get('amount').setValue(seats.length);
+    });
+  }
+
   handleRefreshCommand() {
     this.refreshDebouncer.next(null);
   }
@@ -341,6 +408,7 @@ export class EventDisplayComponent implements OnInit, OnDestroy {
     this.eventService.getEventTicketsInfo(this.event.shortName)
         .subscribe(itemsByCat => {
             this.applyItemsByCat(itemsByCat);
+            this.applySelectedSeats();
             this.feedbackService.showSuccess('show-event.category-refresh.complete');
             this.refreshInProgress = false;
         })

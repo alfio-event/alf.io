@@ -69,6 +69,91 @@ class ReservationFlow {
         page3BankTransferPayment();
     }
 
+    /**
+     * Opens the event page and waits for the ticket categories
+     */
+    void openEventPage() {
+        driver.navigate().to(eventUrl);
+        wait.until(presenceOfElementLocated(By.cssSelector("div.markdown-content")));
+        wait.until(presenceOfElementLocated(By.id("show-event-continue")));
+    }
+
+    /**
+     * @return the id of the first ticket category on sale, read from its quantity control
+     */
+    int firstCategoryId() {
+        var quantity = wait.until(presenceOfElementLocated(By.cssSelector("[id^='category-'][id$='-qty']")));
+        var id = quantity.getDomAttribute("id");
+        return Integer.parseInt(id.substring("category-".length(), id.length() - "-qty".length()));
+    }
+
+    /**
+     * @return the quantity of a ticket category, as shown when the seats are chosen in the seat picker
+     */
+    String quantityFromSeats(int categoryId) {
+        return wait.until(presenceOfElementLocated(By.cssSelector("span#category-" + categoryId + "-qty"))).getText().strip();
+    }
+
+    /**
+     * Clicks the given seats in the seat picker, in its frame
+     */
+    void chooseSeatsInPicker(String... seatIds) {
+        var frame = wait.until(presenceOfElementLocated(By.id("seat-picker-frame")));
+        scrollTo(driver, frame);
+        driver.switchTo().frame(frame);
+        try {
+            for (var seatId : seatIds) {
+                wait.until(presenceOfElementLocated(By.id("seat-" + seatId))).click();
+            }
+        } finally {
+            driver.switchTo().defaultContent();
+        }
+    }
+
+    /**
+     * Posts a seat selection from the event page itself, not from the seat picker, and returns once the page
+     * has handled it: the message is delivered before the timeout queued after it
+     */
+    void postSeatSelectionFromPage(int categoryId, String seatId) {
+        ((JavascriptExecutor) driver).executeAsyncScript(
+            "window.postMessage({type: 'alfio.seat-selection', seats: [{ticketCategoryId: arguments[0], seatId: arguments[1]}]}, '*');"
+                + "setTimeout(arguments[arguments.length - 1], 200);",
+            categoryId, seatId);
+    }
+
+    /**
+     * @return the seats listed below the seat picker, or "" if none has been chosen
+     */
+    String selectedSeats() {
+        var selected = driver.findElements(By.id("selected-seats"));
+        if (selected.isEmpty()) {
+            return "";
+        }
+        return selected.getFirst().getText().strip();
+    }
+
+    void waitForSelectedSeats(String expected) {
+        new WebDriverWait(driver, Duration.ofSeconds(30))
+            .withMessage(() -> "expected \"" + expected + "\" below the seat picker, got \"" + selectedSeats() + "\"")
+            .until(_ -> expected.equals(selectedSeats()));
+    }
+
+    /**
+     * Submits the ticket selection and waits for the error shown on the event page
+     */
+    String continueAndWaitForError() {
+        driver.findElement(By.id("show-event-continue")).sendKeys(Keys.RETURN);
+        return wait.until(presenceOfElementLocated(By.cssSelector("div.alert-danger"))).getText().strip();
+    }
+
+    /**
+     * Submits the ticket selection and waits for the contact details page of the reservation
+     */
+    void continueToReservation() {
+        driver.findElement(By.id("show-event-continue")).sendKeys(Keys.RETURN);
+        wait.until(presenceOfElementLocated(By.cssSelector("h2[translate='reservation-page.your-details']")));
+    }
+
     private void reserveTicket(String lastName) {
         driver.navigate().to(eventUrl);
         wait.until(presenceOfElementLocated(By.cssSelector("div.markdown-content")));

@@ -150,9 +150,16 @@ Fired **synchronously** when a reservation request carries seats, after alf.io h
 
 Expected result is [`SeatsLockResult`](https://github.com/alfio-event/alf.io/blob/main/src/main/java/alfio/model/extension/SeatsLockResult.java). To accept the seats, return `{ locked: true }`. To refuse them, return `{ locked: false, unavailableSeats: [...] }` with the IDs of the seats that are already taken. In that case, alf.io refuses the reservation with the error `STEP_1_SEATS_NOT_AVAILABLE`. If the script throws an error or returns `null`, or if no script handles the event, alf.io refuses the reservation as well.
 
-When alf.io accepts the seats, it stores each seat ID in the metadata of its ticket. Use `RESERVATION_EXPIRED`, `RESERVATION_CANCELLED` and `TICKET_CANCELLED` to release the seats, and `RESERVATION_CONFIRMED` to mark them as sold.
+When alf.io accepts the seats, it stores each seat ID in the metadata of its ticket. Use `RESERVATION_EXPIRED`, `RESERVATION_CANCELLED`, `RESERVATION_CREDIT_NOTE_ISSUED` and `TICKET_CANCELLED` to release the seats, and `RESERVATION_CONFIRMED` to mark them as sold.
 
 alf.io keeps exclusive control over the reservation, so the provider must not release the seats on its own. Release them only on the events above. The organizer can extend or shorten a reservation after the seats are locked, so `expiration` is not the end of the reservation. It is the later of the reservation expiration and the event start, for a provider that needs an expiration for its hold.
+
+In two cases the provider can keep a seat that no reservation uses:
+
+- A script fails while it releases seats. alf.io logs the error and does not run the script again.
+- alf.io cannot save the reservation after the script has locked its seats. The reservation is then rolled back, and no release event follows.
+
+To recover these seats, store `reservationId` with every hold. Make the release call of the provider safe to repeat, and retry it in the script when it fails. From time to time, compare the held seats with the tickets in alf.io, and release each seat that no ticket of its reservation has.
 <div class="table-responsive table-hover">
     <table class="table table-sm td-initial">
         <thead>
@@ -185,6 +192,24 @@ alf.io keeps exclusive control over the reservation, so the provider must not re
 To make seat selection mandatory for an event, set the event configuration key `SEAT_SELECTION_REQUIRED` to `true`. With this setting, alf.io refuses a reservation request without seats with the error `STEP_1_SEATS_REQUIRED`.
 
 The reservation API for administrators (`POST /api/v1/admin/event/{slug}/reservation`) follows the same rules: each item of `tickets` accepts a `seats` list, one seat ID for each ticket.
+
+#### Seat picker
+
+In the admin, both settings are in the **Seat selection** card of the event settings. When seat selection is required and `SEAT_PICKER_URL` is set, the event page shows the seat picker of the provider in a frame, above the ticket categories. The address must use https; http is accepted only for `localhost`, to test a picker during development.
+
+The picker sends the chosen seats to the event page with `window.parent.postMessage(message, '*')`. Every message replaces the previous selection:
+
+```javascript
+{
+    type: 'alfio.seat-selection',
+    seats: [
+        { ticketCategoryId: 12, seatId: 'A-1' },
+        { ticketCategoryId: 12, seatId: 'A-2' }
+    ]
+}
+```
+
+The event page ignores a message that does not come from the frame, or from the origin of `SEAT_PICKER_URL`. It also ignores a message that refers to a category that is not on sale, contains the same seat twice, or has more seats than a buyer can take in a category. The number of tickets of each category is the number of its seats. The page sends the seats with the reservation request, which fires `RESERVATION_SEATS_LOCK`.
 
 ### Tax ID validation
 `TAX_ID_NUMBER_VALIDATION`
