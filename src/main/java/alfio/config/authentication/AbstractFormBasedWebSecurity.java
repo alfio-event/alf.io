@@ -86,6 +86,8 @@ import static alfio.config.authentication.support.UserProvidedClientRegistration
 import static alfio.model.system.ConfigurationKeys.OPENID_CONFIGURATION_JSON;
 
 abstract class AbstractFormBasedWebSecurity {
+    private static final String API_V2_ADMIN_PATH = "/api/v2/admin/";
+    private static final String ADMIN_TRANSLATIONS = API_V2_ADMIN_PATH + "i18n/bundle/";
     public static final String AUTHENTICATE = "/authenticate";
     private static final Logger log = LoggerFactory.getLogger(AbstractFormBasedWebSecurity.class);
     private static final List<String> OWNERSHIP_REQUIRED = List.of(
@@ -272,7 +274,10 @@ abstract class AbstractFormBasedWebSecurity {
             HttpServletRequest req = (HttpServletRequest) servletRequest;
             HttpServletResponse res = (HttpServletResponse) servletResponse;
             var reqUri = req.getRequestURI();
-            boolean adminApi = reqUri.startsWith(ADMIN_API) || reqUri.startsWith("/api/v2/admin/");
+            // the translations of the admin are the same for everybody, and a shared cache may store them:
+            // they must not carry the token of one user
+            boolean adminTranslations = reqUri.startsWith(ADMIN_TRANSLATIONS);
+            boolean adminApi = reqUri.startsWith(ADMIN_API) || (reqUri.startsWith(API_V2_ADMIN_PATH) && !adminTranslations);
             // reading the token opens a session when there is none. A call to the admin API without a session is
             // refused anyway: if it opened one, its cookie would replace the one of a login page loaded
             // in the meantime, and the login form would be refused

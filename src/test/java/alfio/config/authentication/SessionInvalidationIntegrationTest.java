@@ -184,6 +184,20 @@ class SessionInvalidationIntegrationTest {
         assertEquals(0, sessions);
     }
 
+    /**
+     * The translations of the admin are the same for everybody and a shared cache may store them,
+     * so they are the only path below /api/v2/admin/ that does not get the token
+     */
+    @Test
+    void onlyTheTranslationsOfTheAdminDoNotCarryTheCsrfToken() throws Exception {
+        var browser = new Browser();
+        browser.login(user.getUsername(), user.getPassword());
+
+        assertFalse(browser.receivesCsrfToken("/api/v2/admin/i18n/bundle/en"));
+        assertTrue(browser.receivesCsrfToken("/api/v2/admin/anything-else"));
+        assertTrue(browser.receivesCsrfToken(CURRENT_USER_URL));
+    }
+
     @Test
     void passwordResetByAnAdministratorClosesTheSessionsOfTheUser() throws Exception {
         var browser = new Browser();
@@ -253,6 +267,17 @@ class SessionInvalidationIntegrationTest {
                 .GET()
                 .build();
             return client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+        }
+
+        /**
+         * The server sets the header before it looks for a controller, so the path does not need to exist
+         */
+        boolean receivesCsrfToken(String path) throws Exception {
+            var request = HttpRequest.newBuilder(uri(path))
+                .header("X-Requested-With", "XMLHttpRequest")
+                .GET()
+                .build();
+            return client.send(request, HttpResponse.BodyHandlers.discarding()).headers().firstValue("XSRF-TOKEN").isPresent();
         }
 
         HttpResponse<String> postJson(String path, String json) throws Exception {
