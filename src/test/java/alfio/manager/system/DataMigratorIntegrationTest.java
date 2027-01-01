@@ -19,6 +19,7 @@ package alfio.manager.system;
 import alfio.TestConfiguration;
 import alfio.config.DataSourceConfiguration;
 import alfio.config.Initializer;
+import alfio.manager.AdditionalServiceManager;
 import alfio.manager.EventManager;
 import alfio.manager.TicketReservationManager;
 import alfio.manager.user.UserManager;
@@ -32,12 +33,15 @@ import alfio.model.user.Organization;
 import alfio.model.user.Role;
 import alfio.model.user.User;
 import alfio.repository.EventRepository;
+import alfio.repository.PurchaseContextFieldRepository;
 import alfio.repository.TicketCategoryRepository;
 import alfio.repository.TicketRepository;
 import alfio.repository.TicketReservationRepository;
 import alfio.repository.system.EventMigrationRepository;
 import alfio.repository.user.OrganizationRepository;
 import alfio.test.util.AlfioIntegrationTest;
+import alfio.test.util.IntegrationTestUtil;
+import alfio.repository.system.ConfigurationRepository;
 import alfio.util.BaseIntegrationTest;
 import alfio.util.ClockProvider;
 import org.apache.commons.lang3.time.DateUtils;
@@ -45,6 +49,8 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 
@@ -55,6 +61,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.*;
 
+import static alfio.test.util.AdditionalServiceItemsFixture.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @AlfioIntegrationTest
@@ -85,6 +92,14 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
     private TicketCategoryRepository ticketCategoryRepository;
     @Autowired
     private TicketReservationRepository ticketReservationRepository;
+    @Autowired
+    private AdditionalServiceManager additionalServiceManager;
+    @Autowired
+    private ConfigurationRepository configurationRepository;
+    @Autowired
+    private NamedParameterJdbcTemplate jdbcTemplate;
+    @Autowired
+    private PurchaseContextFieldRepository purchaseContextFieldRepository;
     @Value("${alfio.version}")
     private String currentVersion;
 
@@ -301,5 +316,103 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
         assertTrue(ticketsInReservation.stream().allMatch(t -> t.getStatus() == Ticket.TicketStatus.PENDING));
         dataMigrator.fixStuckTickets(event.getId());
         assertSame(Ticket.TicketStatus.RELEASED, ticketRepository.findByUUID(uuid).getStatus());
+    }
+
+    @Test
+    void testRestoreAdditionalServicesCapacity() {
+        IntegrationTestUtil.ensureMinimalConfiguration(configurationRepository);
+        var eventAndUser = IntegrationTestUtil.initEvent(defaultCategories(), organizationRepository, userManager, eventManager, eventRepository);
+        Event event = eventAndUser.getLeft();
+        String username = eventAndUser.getRight();
+        int categoryId = ticketCategoryRepository.findAllTicketCategories(event.getId()).get(0).getId();
+        int limitedServiceId = insertAdditionalService(additionalServiceManager, event, LIMITED_QUANTITY).getId();
+        int otherLimitedServiceId = insertAdditionalService(additionalServiceManager, event, LIMITED_QUANTITY).getId();
+        int unlimitedServiceId = insertAdditionalService(additionalServiceManager, event, UNLIMITED_QUANTITY).getId();
+        String reservationId = createConfirmedReservation(ticketReservationManager, event, categoryId, username, List.of(limitedServiceId, unlimitedServiceId));
+        insertFieldValues(jdbcTemplate, event, limitedServiceId, reservationId);
+        // a reservation which is still valid must not be touched
+        createConfirmedReservation(ticketReservationManager, event, categoryId, username, List.of(limitedServiceId));
+
+        // simulate the effect of an admin cancellation before the fix: items and reservation marked as CANCELLED,
+        // ticket released while the items still point at it, no compensation
+        var params = new MapSqlParameterSource("reservationId", reservationId).addValue("serviceId", otherLimitedServiceId);
+        var ticketIds = jdbcTemplate.queryForList("select distinct ticket_id_fk from additional_service_item where tickets_reservation_uuid = :reservationId", params, Integer.class);
+        assertEquals(1, ticketIds.size());
+        assertNotNull(ticketIds.get(0));
+        jdbcTemplate.update("update tickets_reservation set status = 'CANCELLED' where id = :reservationId", params);
+        jdbcTemplate.update("update additional_service_item set status = 'CANCELLED' where tickets_reservation_uuid = :reservationId", params);
+        jdbcTemplate.update("update ticket set status = 'RELEASED', tickets_reservation_id = null where tickets_reservation_id = :reservationId", params);
+        assertFalse(purchaseContextFieldRepository.findAdditionalServicesValueByTicketIds(ticketIds).isEmpty());
+        assertEquals(LIMITED_QUANTITY - 2, countItemsWithStatus(jdbcTemplate, limitedServiceId, "FREE"));
+        // simulate the effect of the deletion of another additional service before the fix: FREE items wiped
+        jdbcTemplate.update("delete from additional_service_item where additional_service_id_fk = :serviceId", params);
+
+        // force migration
+        eventMigrationRepository.insertMigrationData(event.getId(), "1.4", ZonedDateTime.now(ClockProvider.clock()).minusDays(1), EventMigration.Status.COMPLETE.toString());
+        dataMigrator.migrateEventsToCurrentVersion();
+
+        // the capacity consumed by the cancelled reservation is available again
+        assertEquals(LIMITED_QUANTITY - 1, countItemsWithStatus(jdbcTemplate, limitedServiceId, "FREE"));
+        assertEquals(1, countItemsWithStatus(jdbcTemplate, limitedServiceId, "ACQUIRED"));
+        // the cancelled items are kept as history, with their field values
+        assertEquals(1, countItemsWithStatus(jdbcTemplate, limitedServiceId, "CANCELLED"));
+        assertEquals(1, countItemsWithStatus(jdbcTemplate, unlimitedServiceId, "CANCELLED"));
+        assertEquals(1, countFieldValues(jdbcTemplate, limitedServiceId));
+        // ...but no longer linked to the released ticket
+        assertTrue(purchaseContextFieldRepository.findAdditionalServicesValueByTicketIds(ticketIds).isEmpty());
+        // the wiped FREE items have been recreated
+        assertEquals(LIMITED_QUANTITY, countItemsWithStatus(jdbcTemplate, otherLimitedServiceId, "FREE"));
+
+        // running the migration again doesn't create more items
+        eventMigrationRepository.updateMigrationData(eventMigrationRepository.loadEventMigration(event.getId()).getId(), "1.4",
+            ZonedDateTime.now(ClockProvider.clock()).minusDays(1), EventMigration.Status.COMPLETE.toString());
+        dataMigrator.migrateEventsToCurrentVersion();
+        assertEquals(LIMITED_QUANTITY - 1, countItemsWithStatus(jdbcTemplate, limitedServiceId, "FREE"));
+        assertEquals(LIMITED_QUANTITY, countItemsWithStatus(jdbcTemplate, otherLimitedServiceId, "FREE"));
+    }
+
+    @Test
+    void testUnlinkPaidItemsFromReleasedTickets() {
+        IntegrationTestUtil.ensureMinimalConfiguration(configurationRepository);
+        var eventAndUser = IntegrationTestUtil.initEvent(defaultCategories(), organizationRepository, userManager, eventManager, eventRepository);
+        Event event = eventAndUser.getLeft();
+        int categoryId = ticketCategoryRepository.findAllTicketCategories(event.getId()).get(0).getId();
+        int serviceId = insertAdditionalService(additionalServiceManager, event, LIMITED_QUANTITY).getId();
+        String reservationId = createConfirmedReservation(ticketReservationManager, event, categoryId, eventAndUser.getRight(), List.of(serviceId), 2);
+        insertFieldValues(jdbcTemplate, event, serviceId, reservationId);
+        var tickets = ticketReservationManager.findTicketsInReservation(reservationId);
+        int releasedTicketId = tickets.getFirst().getId();
+
+        // simulate the removal of a single ticket before the fix: the item still points at the released ticket
+        jdbcTemplate.update("update ticket set status = 'RELEASED', tickets_reservation_id = null where id = :id", new MapSqlParameterSource("id", releasedTicketId));
+        assertEquals(1, purchaseContextFieldRepository.findNameAndValue(releasedTicketId).size());
+
+        // force migration
+        eventMigrationRepository.insertMigrationData(event.getId(), "1.4", ZonedDateTime.now(ClockProvider.clock()).minusDays(1), EventMigration.Status.COMPLETE.toString());
+        dataMigrator.migrateEventsToCurrentVersion();
+
+        assertTrue(purchaseContextFieldRepository.findNameAndValue(releasedTicketId).isEmpty());
+        assertEquals(1, purchaseContextFieldRepository.findNameAndValue(tickets.get(1).getId()).size());
+        assertEquals(2, countItemsWithStatus(jdbcTemplate, serviceId, "ACQUIRED"));
+    }
+
+    @Test
+    void testCapacityOfExpiredEventsIsNotRestored() {
+        IntegrationTestUtil.ensureMinimalConfiguration(configurationRepository);
+        var eventAndUser = IntegrationTestUtil.initEvent(defaultCategories(), organizationRepository, userManager, eventManager, eventRepository);
+        Event event = eventAndUser.getLeft();
+        int categoryId = ticketCategoryRepository.findAllTicketCategories(event.getId()).get(0).getId();
+        int limitedServiceId = insertAdditionalService(additionalServiceManager, event, LIMITED_QUANTITY).getId();
+        String reservationId = createConfirmedReservation(ticketReservationManager, event, categoryId, eventAndUser.getRight(), List.of(limitedServiceId));
+        var params = new MapSqlParameterSource("reservationId", reservationId).addValue("eventId", event.getId());
+        jdbcTemplate.update("update tickets_reservation set status = 'CANCELLED' where id = :reservationId", params);
+        jdbcTemplate.update("update additional_service_item set status = 'CANCELLED' where tickets_reservation_uuid = :reservationId", params);
+        // move the event in the past
+        jdbcTemplate.update("update event set start_ts = now() - interval '2 days', end_ts = now() - interval '1 day' where id = :eventId", params);
+
+        eventMigrationRepository.insertMigrationData(event.getId(), "1.4", ZonedDateTime.now(ClockProvider.clock()).minusDays(1), EventMigration.Status.COMPLETE.toString());
+        dataMigrator.migrateEventsToCurrentVersion();
+
+        assertEquals(LIMITED_QUANTITY - 1, countItemsWithStatus(jdbcTemplate, limitedServiceId, "FREE"));
     }
 }

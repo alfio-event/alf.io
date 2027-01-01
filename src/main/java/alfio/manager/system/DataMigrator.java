@@ -16,6 +16,7 @@
  */
 package alfio.manager.system;
 
+import alfio.manager.AdditionalServiceManager;
 import alfio.manager.BillingDocumentManager;
 import alfio.manager.TicketReservationManager;
 import alfio.model.*;
@@ -78,6 +79,7 @@ public class DataMigrator {
     private final AdditionalServiceRepository additionalServiceRepository;
     private final BillingDocumentManager billingDocumentManager;
     private final ClockProvider clockProvider;
+    private final AdditionalServiceManager additionalServiceManager;
 
     static {
         PRICE_UPDATE_BY_KEY.put("event", "update event set src_price_cts = :srcPriceCts, vat_status = :vatStatus where id = :eventId");
@@ -101,7 +103,8 @@ public class DataMigrator {
                         AdditionalServiceItemRepository additionalServiceItemRepository,
                         AdditionalServiceRepository additionalServiceRepository,
                         BillingDocumentManager billingDocumentManager,
-                        ClockProvider clockProvider) {
+                        ClockProvider clockProvider,
+                        AdditionalServiceManager additionalServiceManager) {
         this.eventMigrationRepository = eventMigrationRepository;
         this.eventRepository = eventRepository;
         this.ticketCategoryRepository = ticketCategoryRepository;
@@ -118,6 +121,7 @@ public class DataMigrator {
         this.additionalServiceRepository = additionalServiceRepository;
         this.billingDocumentManager = billingDocumentManager;
         this.clockProvider = clockProvider;
+        this.additionalServiceManager = additionalServiceManager;
     }
 
     public void migrateEventsToCurrentVersion() {
@@ -204,10 +208,12 @@ public class DataMigrator {
                     fixAvailableSeats(event);
                     fillDescriptions(event);
                     fixCategoriesSize(event);
+                    restoreAdditionalServicesCapacity(event);
                 }
 
                 //migrate prices to new structure. This should be done for all events, regardless of the expiration date.
                 migratePrices(event.getId());
+                unlinkAdditionalServiceItemsFromReleasedTickets(event);
                 fixStuckTickets(event.getId());
                 createBillingDocuments(event);
 
@@ -247,6 +253,27 @@ public class DataMigrator {
             int[] results = jdbc.batchUpdate("update ticket set status = 'RELEASED'," + RESET_TICKET + " where id = :ticketId", ticketIds.stream().map(id -> new MapSqlParameterSource("ticketId", id)).toArray(MapSqlParameterSource[]::new));
             int result = Arrays.stream(results).sum();
             Validate.isTrue(result == toBeFixed, "Error while fixing stuck tickets: expected "+toBeFixed+", got "+result);
+        }
+    }
+
+    void unlinkAdditionalServiceItemsFromReleasedTickets(Event event) {
+        int unlinkedItems = additionalServiceItemRepository.unlinkItemsFromReleasedTickets(event.getId());
+        if(unlinkedItems > 0) {
+            log.warn("********* removed the ticket link from {} additional service items for event id {}", unlinkedItems, event.getId());
+        }
+    }
+
+    /*
+     * Cancelling a reservation from the admin used to mark its additional service items as CANCELLED
+     * without replacing them, so they kept consuming the capacity of limited additional services.
+     * Deleting an additional service could also delete the FREE items of the other services of the event.
+     */
+    void restoreAdditionalServicesCapacity(Event event) {
+        int createdItems = additionalServiceRepository.loadAllForEvent(event.getId()).stream()
+            .mapToInt(additionalService -> additionalServiceManager.restoreCapacity(event, additionalService))
+            .sum();
+        if(createdItems > 0) {
+            log.warn("********* restored capacity of additional services for event id {}: created {} FREE items", event.getId(), createdItems);
         }
     }
 

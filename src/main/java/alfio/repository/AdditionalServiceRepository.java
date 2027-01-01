@@ -61,6 +61,13 @@ public interface AdditionalServiceRepository {
     @Query("select * from additional_service_with_currency where id = :id and event_id_fk = :eventId")
     Optional<AdditionalService> getOptionalById(@Bind("id") int id, @Bind("eventId") int eventId);
 
+    /**
+     * Locks the additional service until the end of the transaction, so that concurrent changes
+     * to its items are applied one after the other, and returns its current available quantity
+     */
+    @Query("select available_qty from additional_service where id = :id for update")
+    int getAvailableQuantityForUpdate(@Bind("id") int id);
+
     @Query("delete from additional_service where id = :id and event_id_fk = :eventId")
     int delete(@Bind("id") int id, @Bind("eventId") int eventId);
 

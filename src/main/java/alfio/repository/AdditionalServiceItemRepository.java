@@ -69,6 +69,32 @@ public interface AdditionalServiceItemRepository {
                                                @Bind("reservationUuid") String reservationUuid,
                                                @Bind("ticketId") int ticketId);
 
+    /**
+     * Marks the items of a cancelled reservation as CANCELLED.
+     */
+    @Query("""
+        update additional_service_item set status = 'CANCELLED', ticket_id_fk = null\
+         where event_id_fk = :eventId and tickets_reservation_uuid = :reservationUuid\
+        """)
+    int cancelItemsForReservation(@Bind("eventId") int eventId, @Bind("reservationUuid") String reservationUuid);
+
+    /**
+     * Removes the link between the items and the tickets which are being released. The items stay in their reservation.
+     */
+    @Query("update additional_service_item set ticket_id_fk = null where event_id_fk = :eventId and ticket_id_fk in (:ticketIds)")
+    int unlinkItemsFromTickets(@Bind("eventId") int eventId, @Bind("ticketIds") Collection<Integer> ticketIds);
+
+    /**
+     * Removes the link between the items and the tickets which no longer belong to the reservation of the item
+     */
+    @Query("""
+        update additional_service_item asi set ticket_id_fk = null\
+         from ticket t\
+         where t.id = asi.ticket_id_fk and asi.event_id_fk = :eventId\
+         and t.tickets_reservation_id is distinct from asi.tickets_reservation_uuid\
+        """)
+    int unlinkItemsFromReleasedTickets(@Bind("eventId") int eventId);
+
     @Query(UPDATE_STATUS)
     int updateItemsStatusWithReservationUUID(@Bind("eventId") int eventId, @Bind("reservationUuid") String reservationUuid, @Bind("status") AdditionalServiceItemStatus status);
 
@@ -120,7 +146,11 @@ public interface AdditionalServiceItemRepository {
                                                                           @Bind("additionalServiceType") String additionalServiceType,
                                                                           @Bind("locale") String locale);
 
-    @Query("select count(*) from additional_service_item where additional_service_id_fk = :serviceId and status <> 'INVALIDATED'")
+    /**
+     * Counts the items which consume the capacity of the service. Cancelled and expired items are kept as history,
+     * therefore they don't count.
+     */
+    @Query("select count(*) from additional_service_item where additional_service_id_fk = :serviceId and status not in ('INVALIDATED', 'CANCELLED', 'EXPIRED')")
     int countItemsForService(@Bind("serviceId") int additionalServiceId);
 
     @Query(type = QueryType.TEMPLATE, value = """
@@ -155,13 +185,25 @@ public interface AdditionalServiceItemRepository {
         """)
     int deleteAdditionalServiceItemsByReservationId(@Bind("eventId") int eventId, @Bind("reservationId") String reservationId);
 
+    /**
+     * Statuses of items which are not bound to a valid purchase, and can therefore be deleted
+     * together with their additional service
+     */
+    String RELEASED_ITEM_STATUSES = "('FREE', 'CANCELLED', 'EXPIRED', 'INVALIDATED', 'RELEASED')";
+
     @Query("""
-        delete from additional_service_item asi
-         using additional_service adds
-         where adds.id = asi.additional_service_id_fk and asi.event_id_fk = :eventId
-         and asi.status = 'FREE'
-        """)
+        delete from additional_service_item\
+         where event_id_fk = :eventId and additional_service_id_fk = :additionalServiceId\
+         and status in\
+        """ + RELEASED_ITEM_STATUSES)
     int deleteByAdditionalServiceId(@Bind("eventId") int eventId, @Bind("additionalServiceId") int additionalServiceId);
+
+    @Query("""
+        select count(*) from additional_service_item\
+         where event_id_fk = :eventId and additional_service_id_fk = :additionalServiceId\
+         and status in ('PENDING', 'TO_BE_PAID', 'ACQUIRED', 'CHECKED_IN')\
+        """)
+    int countActiveItemsForService(@Bind("eventId") int eventId, @Bind("additionalServiceId") int additionalServiceId);
 
     @Query("""
         update additional_service_item asi set ticket_id_fk = null, status = 'FREE', tickets_reservation_uuid = null\

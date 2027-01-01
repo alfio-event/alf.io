@@ -20,6 +20,7 @@ import alfio.controller.api.support.AdditionalItemSwapRequest;
 import alfio.manager.AccessService;
 import alfio.manager.AdditionalServiceManager;
 import alfio.manager.EventManager;
+import alfio.manager.support.AdditionalServiceInUseException;
 import alfio.model.AdditionalService;
 import alfio.model.AdditionalServiceItem;
 import alfio.model.Event;
@@ -75,6 +76,12 @@ public class AdditionalServiceApiController {
     public ResponseEntity<String> handleBadRequest(Exception e) {
         log.warn("bad input detected", e);
         return new ResponseEntity<>("bad input parameters", HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler({AdditionalServiceInUseException.class})
+    public ResponseEntity<String> handleAdditionalServiceInUse(AdditionalServiceInUseException e) {
+        log.warn(e.getMessage());
+        return new ResponseEntity<>(e.getMessage(), HttpStatus.BAD_REQUEST);
     }
 
     @ExceptionHandler({Exception.class})

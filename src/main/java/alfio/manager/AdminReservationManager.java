@@ -103,6 +103,7 @@ public class AdminReservationManager {
     private final PurchaseContextManager purchaseContextManager;
     private final EventManager eventManager;
     private final TicketReservationManager ticketReservationManager;
+    private final AdditionalServiceManager additionalServiceManager;
     private final TicketCategoryRepository ticketCategoryRepository;
     private final TicketRepository ticketRepository;
     private final SpecialPriceRepository specialPriceRepository;
@@ -130,10 +131,11 @@ public class AdminReservationManager {
     private final TransactionRepository transactionRepository;
     private final AccessService accessService;
 
-    public AdminReservationManager(PurchaseContextManager purchaseContextManager, EventManager eventManager, TicketReservationManager ticketReservationManager, TicketCategoryRepository ticketCategoryRepository, TicketRepository ticketRepository, SpecialPriceRepository specialPriceRepository, TicketReservationRepository ticketReservationRepository, EventRepository eventRepository, PlatformTransactionManager transactionManager, SpecialPriceTokenGenerator specialPriceTokenGenerator, PurchaseContextFieldRepository purchaseContextFieldRepository, PaymentManager paymentManager, NotificationManager notificationManager, MessageSourceManager messageSourceManager, TemplateManager templateManager, AdditionalServiceItemRepository additionalServiceItemRepository, AuditingRepository auditingRepository, UserRepository userRepository, ExtensionManager extensionManager, BillingDocumentRepository billingDocumentRepository, FileUploadManager fileUploadManager, PromoCodeDiscountRepository promoCodeDiscountRepository, AdditionalServiceRepository additionalServiceRepository, BillingDocumentManager billingDocumentManager, ClockProvider clockProvider, SubscriptionRepository subscriptionRepository, ReservationEmailContentHelper reservationEmailContentHelper, TransactionRepository transactionRepository, AccessService accessService) {
+    public AdminReservationManager(PurchaseContextManager purchaseContextManager, EventManager eventManager, TicketReservationManager ticketReservationManager, AdditionalServiceManager additionalServiceManager, TicketCategoryRepository ticketCategoryRepository, TicketRepository ticketRepository, SpecialPriceRepository specialPriceRepository, TicketReservationRepository ticketReservationRepository, EventRepository eventRepository, PlatformTransactionManager transactionManager, SpecialPriceTokenGenerator specialPriceTokenGenerator, PurchaseContextFieldRepository purchaseContextFieldRepository, PaymentManager paymentManager, NotificationManager notificationManager, MessageSourceManager messageSourceManager, TemplateManager templateManager, AdditionalServiceItemRepository additionalServiceItemRepository, AuditingRepository auditingRepository, UserRepository userRepository, ExtensionManager extensionManager, BillingDocumentRepository billingDocumentRepository, FileUploadManager fileUploadManager, PromoCodeDiscountRepository promoCodeDiscountRepository, AdditionalServiceRepository additionalServiceRepository, BillingDocumentManager billingDocumentManager, ClockProvider clockProvider, SubscriptionRepository subscriptionRepository, ReservationEmailContentHelper reservationEmailContentHelper, TransactionRepository transactionRepository, AccessService accessService) {
         this.purchaseContextManager = purchaseContextManager;
         this.eventManager = eventManager;
         this.ticketReservationManager = ticketReservationManager;
+        this.additionalServiceManager = additionalServiceManager;
         this.ticketCategoryRepository = ticketCategoryRepository;
         this.ticketRepository = ticketRepository;
         this.specialPriceRepository = specialPriceRepository;
@@ -1043,7 +1045,7 @@ public class AdminReservationManager {
 
             if(removeReservation) {
                 markAsCancelled(reservation, username, e);
-                additionalServiceItemRepository.updateItemsStatusWithReservationUUID(e.getId(), reservation.getId(), AdditionalServiceItem.AdditionalServiceItemStatus.CANCELLED);
+                additionalServiceManager.cancelItemsForReservation(e, reservation.getId());
             } else {
                 // recalculate totals
                 var totalPrice = ticketReservationManager.totalReservationCostWithVAT(reservationId).getLeft();
@@ -1205,7 +1207,7 @@ public class AdminReservationManager {
                 if(purchaseContext.ofType(PurchaseContextType.event)) {
                     var event = (Event) purchaseContext;
                     removeTicketsFromReservation(reservation, event, tickets.stream().map(Ticket::getId).collect(toList()), notify, username, removeReservation, issueCreditNote);
-                    additionalServiceItemRepository.updateItemsStatusWithReservationUUID(event.getId(), reservation.getId(), AdditionalServiceItem.AdditionalServiceItemStatus.CANCELLED);
+                    additionalServiceManager.cancelItemsForReservation(event, reservation.getId());
                 }
                 return Pair.of(purchaseContext, reservation);
             });
@@ -1305,6 +1307,7 @@ public class AdminReservationManager {
 
         ticketRepository.resetCategoryIdForUnboundedCategoriesWithTicketIds(ticketIds);
         purchaseContextFieldRepository.deleteAllValuesForTicketIds(ticketIds);
+        additionalServiceManager.unlinkItemsFromTickets(purchaseContext.getId(), ticketIds);
         specialPriceRepository.resetToFreeAndCleanupForTickets(ticketIds);
 
         List<String> reservationIds = ticketRepository.findReservationIds(ticketIds);
