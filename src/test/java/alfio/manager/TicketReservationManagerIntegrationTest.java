@@ -484,6 +484,79 @@ class TicketReservationManagerIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
+    public void testAccessCodeLimitIgnoresOtherCategories() {
+        Event event = createEventWithAccessCode(2);
+
+        // 3 tickets in total, but only one of them uses the access code
+        String reservationId = reserveWithAccessCode(event, 1, 2);
+        assertEquals(3, ticketReservationManager.orderSummaryForReservationId(reservationId, event).getTicketAmount());
+
+        // one use is left
+        reserveWithAccessCode(event, 1, 0);
+        assertThrows(TooManyTicketsForDiscountCodeException.class, () -> reserveWithAccessCode(event, 1, 0));
+    }
+
+    @Test
+    public void testPublicTicketsDoNotBlockPaymentWithAccessCode() {
+        Event event = createEventWithAccessCode(2);
+        String hiddenReservationId = reserveWithAccessCode(event, 2, 0);
+        String publicReservationId = reserveWithAccessCode(event, 0, 2);
+
+        assertTrue(payByBankTransfer(event, publicReservationId).isSuccessful());
+        assertTrue(payByBankTransfer(event, hiddenReservationId).isSuccessful());
+    }
+
+    /**
+     * Creates an event with a hidden and a public category, and an access code for the hidden one
+     */
+    private Event createEventWithAccessCode(int maxUsage) {
+        var now = new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock()));
+        List<TicketCategoryModification> categories = List.of(
+            new TicketCategoryModification(null, "hidden", TicketCategory.TicketAccessType.INHERIT, 10, now, now,
+                DESCRIPTION, BigDecimal.TEN, true, "", true, null, null, null, null, null, 0, null, null, AlfioMetadata.empty()),
+            new TicketCategoryModification(null, "public", TicketCategory.TicketAccessType.INHERIT, 10, now, now,
+                DESCRIPTION, BigDecimal.TEN, false, "", true, null, null, null, null, null, 0, null, null, AlfioMetadata.empty()));
+        Event event = initEvent(categories, organizationRepository, userManager, eventManager, eventRepository).getKey();
+        int hiddenCategoryId = findCategoryId(event, true);
+        specialPriceTokenGenerator.generatePendingCodesForCategory(hiddenCategoryId);
+        eventManager.addPromoCode(ACCESS_CODE, event.getId(), null, event.getBegin(), event.getEnd(), 0, null, null, maxUsage, "description", "email@reference.ch", PromoCodeDiscount.CodeType.ACCESS, hiddenCategoryId, null);
+        return event;
+    }
+
+    private int findCategoryId(Event event, boolean accessRestricted) {
+        return ticketCategoryRepository.findAllTicketCategories(event.getId()).stream()
+            .filter(c -> c.isAccessRestricted() == accessRestricted)
+            .findFirst()
+            .orElseThrow()
+            .getId();
+    }
+
+    private String reserveWithAccessCode(Event event, int hiddenTickets, int publicTickets) {
+        var tickets = new ArrayList<TicketReservationWithOptionalCodeModification>();
+        if (hiddenTickets > 0) {
+            tickets.add(ticketsOfCategory(findCategoryId(event, true), hiddenTickets));
+        }
+        if (publicTickets > 0) {
+            tickets.add(ticketsOfCategory(findCategoryId(event, false), publicTickets));
+        }
+        return ticketReservationManager.createTicketReservation(event, tickets, Collections.emptyList(), DateUtils.addDays(new Date(), 1), Optional.of(ACCESS_CODE), Locale.ENGLISH, false, null);
+    }
+
+    private static TicketReservationWithOptionalCodeModification ticketsOfCategory(int categoryId, int amount) {
+        var ticketReservation = new TicketReservationModification();
+        ticketReservation.setAmount(amount);
+        ticketReservation.setTicketCategoryId(categoryId);
+        return new TicketReservationWithOptionalCodeModification(ticketReservation, Optional.empty());
+    }
+
+    private PaymentResult payByBankTransfer(Event event, String reservationId) {
+        var totalPrice = ticketReservationManager.totalReservationCostWithVAT(reservationId).getLeft();
+        var specification = new PaymentSpecification(reservationId, null, StaticPaymentMethods.BANK_TRANSFER, totalPrice.getPriceWithVAT(),
+            event, "email@example.com", new CustomerName("full name", "full", "name", event.mustUseFirstAndLastName()),
+            "billing address", null, Locale.ENGLISH, true, false, null, "IT", "123456", PriceContainer.VatStatus.INCLUDED, true, false);
+        return ticketReservationManager.performPayment(specification, totalPrice, PaymentProxy.OFFLINE, StaticPaymentMethods.BANK_TRANSFER, null);
+    }
+    @Test
     public void testAccessCodeReleaseTickets() {
         var triple = testTicketsWithAccessCode();
         TicketReservationModification trTooMuch = new TicketReservationModification();

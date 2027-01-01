@@ -28,10 +28,14 @@ left join (
     left join ticket on ticket.tickets_reservation_id = tr.id
     where tr.status in ('OFFLINE_PAYMENT', 'DEFERRED_OFFLINE_PAYMENT', 'COMPLETE', 'STUCK')
     and (
-        -- is not assigned to category?
-        pc.categories is null or json_array_length(pc.categories::json) = 0 or
-        -- v category_id is inside pc.categories?
-        ((pc.categories::jsonb) @> ((ticket.category_id::text)::jsonb))
+        -- an access code counts only the tickets of its hidden category
+        (pc.code_type = 'ACCESS' and ticket.category_id = pc.hidden_category_id) or
+        (pc.code_type <> 'ACCESS' and (
+            -- is not assigned to category?
+            pc.categories is null or json_array_length(pc.categories::json) = 0 or
+            -- v category_id is inside pc.categories?
+            ((pc.categories::jsonb) @> ((ticket.category_id::text)::jsonb))
+        ))
     ) group by pc.id
 ) as count_data on pc_data.id = count_data.promo_code_id
 );
@@ -52,10 +56,14 @@ left join (
     left join ticket on ticket.tickets_reservation_id = tr.id
     where tr.status <> 'CANCELLED'
     and (
-        -- is not assigned to category?
-        pc.categories is null or json_array_length(pc.categories::json) = 0 or
-        -- v category_id is inside pc.categories?
-        ((pc.categories::jsonb) @> ((ticket.category_id::text)::jsonb))
+        -- an access code counts only the tickets of its hidden category
+        (pc.code_type = 'ACCESS' and ticket.category_id = pc.hidden_category_id) or
+        (pc.code_type <> 'ACCESS' and (
+            -- is not assigned to category?
+            pc.categories is null or json_array_length(pc.categories::json) = 0 or
+            -- v category_id is inside pc.categories?
+            ((pc.categories::jsonb) @> ((ticket.category_id::text)::jsonb))
+        ))
     )
     group by pc.id
 ) as count_data on pc_data.id = count_data.promo_code_id

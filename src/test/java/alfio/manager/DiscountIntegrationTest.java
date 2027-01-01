@@ -21,6 +21,7 @@ import alfio.config.DataSourceConfiguration;
 import alfio.config.Initializer;
 import alfio.controller.form.ReservationForm;
 import alfio.manager.payment.PaymentSpecification;
+import alfio.manager.support.reservation.TooManyTicketsForDiscountCodeException;
 import alfio.manager.user.UserManager;
 import alfio.model.*;
 import alfio.model.metadata.AlfioMetadata;
@@ -53,16 +54,23 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.util.*;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static alfio.test.util.IntegrationTestUtil.*;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @AlfioIntegrationTest
 @ContextConfiguration(classes = {DataSourceConfiguration.class, TestConfiguration.class})
 @ActiveProfiles({Initializer.PROFILE_DEV, Initializer.PROFILE_DISABLE_JOBS, Initializer.PROFILE_INTEGRATION_TEST})
 class DiscountIntegrationTest extends BaseIntegrationTest {
 
+    private static final String PROMO_CODE = "HALF_PRICE";
+    private static final int MAX_USAGE = 5;
 
     @Autowired
     private ConfigurationRepository configurationRepository;
@@ -198,5 +206,118 @@ class DiscountIntegrationTest extends BaseIntegrationTest {
         doneSignal.await();
 
         Assertions.assertEquals(1, promoCodeDiscountRepository.countConfirmedPromoCode(promoCodeDiscount.getId()));
+    }
+
+    @Test
+    void maxUsageCountsTicketsNotCategories() {
+        var event = createEventWithCategories("default");
+        var category = findCategory(event, "default");
+        int promoCodeId = addPromoCode(event, List.of());
+
+        reserve(event, tickets(category, 3));
+        assertThrows(TooManyTicketsForDiscountCodeException.class, () -> reserve(event, tickets(category, 3)));
+        assertEquals(3, promoCodeDiscountRepository.countUsedPromoCode(promoCodeId));
+
+        // the remaining two uses are still available
+        reserve(event, tickets(category, 2));
+        assertEquals(MAX_USAGE, promoCodeDiscountRepository.countUsedPromoCode(promoCodeId));
+    }
+
+    @Test
+    void maxUsageIsRespectedByConcurrentReservations() throws Exception {
+        var event = createEventWithCategories("default");
+        var category = findCategory(event, "default");
+        int promoCodeId = addPromoCode(event, List.of(category.getId()));
+
+        var start = new CyclicBarrier(2);
+        Callable<Boolean> reservation = () -> {
+            start.await(10, TimeUnit.SECONDS);
+            try {
+                reserve(event, tickets(category, 3));
+                return true;
+            } catch (TooManyTicketsForDiscountCodeException _) {
+                return false;
+            }
+        };
+
+        int accepted = 0;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            for (var result : executor.invokeAll(List.of(reservation, reservation))) {
+                if (result.get()) {
+                    accepted++;
+                }
+            }
+        }
+
+        assertEquals(1, accepted);
+        assertEquals(3, promoCodeDiscountRepository.countUsedPromoCode(promoCodeId));
+    }
+
+    @Test
+    void maxUsageIgnoresTicketsOfOtherCategories() {
+        var event = createEventWithCategories("discounted", "other");
+        var discounted = findCategory(event, "discounted");
+        var other = findCategory(event, "other");
+        int promoCodeId = addPromoCode(event, List.of(discounted.getId()));
+
+        reserve(event, tickets(discounted, 3), tickets(other, 4));
+        assertEquals(3, promoCodeDiscountRepository.countUsedPromoCode(promoCodeId));
+
+        assertThrows(TooManyTicketsForDiscountCodeException.class,
+            () -> reserve(event, tickets(discounted, 3), tickets(other, 1)));
+
+        reserve(event, tickets(discounted, 2), tickets(other, 4));
+        assertEquals(MAX_USAGE, promoCodeDiscountRepository.countUsedPromoCode(promoCodeId));
+    }
+
+    private Event createEventWithCategories(String... names) {
+        IntegrationTestUtil.ensureMinimalConfiguration(configurationRepository);
+        var now = LocalTime.now(ClockProvider.clock());
+        var today = LocalDate.now(ClockProvider.clock());
+        var categories = Arrays.stream(names)
+            .map(name -> new TicketCategoryModification(null, name, TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS / names.length,
+                new DateTimeModification(today.minusDays(1), now),
+                new DateTimeModification(today.plusDays(1), now),
+                DESCRIPTION, BigDecimal.TEN, false,
+                "", true, null, null, null, null, null, 0, null, null, AlfioMetadata.empty()))
+            .toList();
+        return initEvent(categories, organizationRepository, userManager, eventManager, eventRepository).getLeft();
+    }
+
+    private TicketCategory findCategory(Event event, String name) {
+        return ticketCategoryRepository.findAllTicketCategories(event.getId()).stream()
+            .filter(category -> name.equals(category.getName()))
+            .findFirst()
+            .orElseThrow();
+    }
+
+    private int addPromoCode(Event event, List<Integer> categories) {
+        eventManager.addPromoCode(PROMO_CODE,
+            event.getId(), null,
+            ZonedDateTime.now(clockProvider.getClock()).minusDays(2),
+            event.getEnd().plusDays(2),
+            50, PromoCodeDiscount.DiscountType.PERCENTAGE, categories,
+            MAX_USAGE, "50% discount",
+            "test@test.ch",
+            PromoCodeDiscount.CodeType.DISCOUNT,
+            null,
+            null);
+        return promoCodeDiscountRepository.findAllInEvent(event.getId()).getFirst().getId();
+    }
+
+    private static TicketReservationWithOptionalCodeModification tickets(TicketCategory category, int quantity) {
+        var ticketReservation = new TicketReservationModification();
+        ticketReservation.setQuantity(quantity);
+        ticketReservation.setTicketCategoryId(category.getId());
+        return new TicketReservationWithOptionalCodeModification(ticketReservation, Optional.empty());
+    }
+
+    private void reserve(Event event, TicketReservationWithOptionalCodeModification... tickets) {
+        ticketReservationManager.createTicketReservation(event, List.of(tickets), List.of(),
+            DateUtils.addDays(new Date(), 1),
+            Optional.of(PROMO_CODE),
+            Locale.ENGLISH,
+            false,
+            null);
     }
 }
