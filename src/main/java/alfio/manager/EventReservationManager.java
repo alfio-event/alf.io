@@ -44,7 +44,6 @@ public class EventReservationManager {
     private final SpecialPriceRepository specialPriceRepository;
     private final GroupManager groupManager;
     private final TicketRepository ticketRepository;
-    private final AdditionalServiceItemRepository additionalServiceItemRepository;
     private final AdditionalServiceManager additionalServiceManager;
     private final TicketReservationRepository ticketReservationRepository;
     private final EventRepository eventRepository;
@@ -56,7 +55,6 @@ public class EventReservationManager {
     public EventReservationManager(SpecialPriceRepository specialPriceRepository,
                                    GroupManager groupManager,
                                    TicketRepository ticketRepository,
-                                   AdditionalServiceItemRepository additionalServiceItemRepository,
                                    AdditionalServiceManager additionalServiceManager,
                                    TicketReservationRepository ticketReservationRepository,
                                    EventRepository eventRepository,
@@ -65,7 +63,6 @@ public class EventReservationManager {
         this.specialPriceRepository = specialPriceRepository;
         this.groupManager = groupManager;
         this.ticketRepository = ticketRepository;
-        this.additionalServiceItemRepository = additionalServiceItemRepository;
         this.additionalServiceManager = additionalServiceManager;
         this.ticketReservationRepository = ticketReservationRepository;
         this.eventRepository = eventRepository;
@@ -107,9 +104,8 @@ public class EventReservationManager {
 
     private void cleanupReferences(boolean expired, String reservationId, Event event, boolean afterRelease) {
         groupManager.deleteWhitelistedTicketsForReservation(reservationId);
-        int deletedItems = additionalServiceItemRepository.deleteAdditionalServiceItemsByReservationId(event.getId(), reservationId);
-        int updatedItems = additionalServiceItemRepository.revertAdditionalServiceItemsByReservationId(event.getId(), reservationId);
-        log.debug("Deleted {} and updated {} additionalServiceItems for reservation {}", deletedItems, updatedItems, reservationId);
+        int released = additionalServiceManager.releaseItemsForReservation(event.getId(), reservationId);
+        log.debug("Released {} additional service items for reservation ID {}", released, reservationId);
         int updatedAS = additionalServiceManager.updateStatusForReservationId(event.getId(), reservationId, expired ? AdditionalServiceItem.AdditionalServiceItemStatus.EXPIRED : AdditionalServiceItem.AdditionalServiceItemStatus.CANCELLED);
 
         var batchUpdate = ticketRepository.findTicketIdsInReservation(reservationId).stream()

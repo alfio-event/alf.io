@@ -17,6 +17,7 @@
 package alfio.manager;
 
 import alfio.controller.form.AdditionalServiceLinkForm;
+import alfio.manager.support.AdditionalServiceInUseException;
 import alfio.manager.support.reservation.NotEnoughItemsException;
 import alfio.manager.support.reservation.ReservationCostCalculator;
 import alfio.model.*;
@@ -52,6 +53,7 @@ import static alfio.util.MonetaryUtil.*;
 import static java.math.RoundingMode.HALF_UP;
 import static java.util.Objects.requireNonNullElse;
 import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.toSet;
 
 @Component
 @AllArgsConstructor
@@ -115,8 +117,14 @@ public class AdditionalServiceManager {
     }
 
     public void deleteAdditionalService(int additionalServiceId, int eventId) {
+        int activeItems = additionalServiceItemRepository.countActiveItemsForService(eventId, additionalServiceId);
+        if (activeItems > 0) {
+            throw new AdditionalServiceInUseException(activeItems);
+        }
         int deletedTexts = deleteAdditionalServiceTexts(additionalServiceId);
         LOGGER.debug("deleted {} texts", deletedTexts);
+        int deletedValues = purchaseContextFieldRepository.deleteValuesForReleasedAdditionalServiceItems(eventId, additionalServiceId);
+        LOGGER.debug("deleted {} field values", deletedValues);
         int deletedItems = additionalServiceItemRepository.deleteByAdditionalServiceId(eventId, additionalServiceId);
         LOGGER.debug("deleted {} items", deletedItems);
         delete(additionalServiceId, eventId);
@@ -225,24 +233,81 @@ public class AdditionalServiceManager {
             int result = additionalServiceItemRepository.invalidateItems(serviceId, count - requested);
             Validate.isTrue(result == count - requested, "Cannot reduce available items to "+requested);
         } else if(count < requested) {
-            var batchReserveParameters = new ArrayList<MapSqlParameterSource>();
-            for (int i = 0; i < requested - count; i++) {
-                batchReserveParameters.add(buildInsertItemParameterSource(
-                    serviceId,
-                    null,
-                    AdditionalServiceItem.AdditionalServiceItemStatus.FREE,
-                    event,
-                    0,
-                    0,
-                    0,
-                    0
-                ));
-            }
-            int result = (int) Arrays.stream(jdbcTemplate.batchUpdate(additionalServiceItemRepository.batchInsert(), batchReserveParameters.toArray(MapSqlParameterSource[]::new)))
-                .asLongStream()
-                .sum();
-            Validate.isTrue(result + count == requested, "Error while pre-generating items");
+            insertFreeItems(serviceId, event, requested - count);
         }
+    }
+
+    /**
+     * Cancels the additional service items of a cancelled reservation. The items are kept as history, without the link
+     * to their ticket, and the capacity of the limited additional services is restored by creating new FREE items.
+     */
+    public void cancelItemsForReservation(Event event, String reservationId) {
+        Set<Integer> serviceIds = additionalServiceItemRepository.findByReservationUuid(event.getId(), reservationId).stream()
+            .map(AdditionalServiceItem::getAdditionalServiceId)
+            .collect(toSet());
+        if (serviceIds.isEmpty()) {
+            return;
+        }
+        int cancelledItems = additionalServiceItemRepository.cancelItemsForReservation(event.getId(), reservationId);
+        int createdItems = additionalServiceRepository.loadAllForEvent(event.getId()).stream()
+            .filter(as -> serviceIds.contains(as.id()))
+            .mapToInt(as -> restoreCapacity(event, as))
+            .sum();
+        LOGGER.debug("cancelled {} additional service items for reservation {}, created {} FREE items", cancelledItems, reservationId, createdItems);
+    }
+
+    /**
+     * Removes the link between the additional service items and the given tickets, which are being released: they can be
+     * sold to someone else, who must not see the answers given for the items. The items stay in their reservation.
+     */
+    public void unlinkItemsFromTickets(int eventId, Collection<Integer> ticketIds) {
+        if (ticketIds.isEmpty()) {
+            return;
+        }
+        int unlinkedItems = additionalServiceItemRepository.unlinkItemsFromTickets(eventId, ticketIds);
+        LOGGER.debug("removed the ticket link from {} additional service items", unlinkedItems);
+    }
+
+    /**
+     * Ensures that a limited additional service has as many items as its available quantity, by creating
+     * the missing FREE items. Cancelled and expired items are kept as history, so they don't count toward the capacity.
+     * Unlike {@link #preGenerateItems(int, Event, EventModification.AdditionalService)}, this method never invalidates items.
+     *
+     * @return the number of FREE items which have been created
+     */
+    public int restoreCapacity(Event event, AdditionalService additionalService) {
+        if (!event.supportsLinkedAdditionalServices() || additionalService.availableQuantity() <= 0) {
+            return 0;
+        }
+        // the lock prevents two transactions from filling the same gap twice
+        int availableQuantity = additionalServiceRepository.getAvailableQuantityForUpdate(additionalService.id());
+        int missing = availableQuantity - additionalServiceItemRepository.countItemsForService(additionalService.id());
+        if (missing <= 0) {
+            return 0;
+        }
+        insertFreeItems(additionalService.id(), event, missing);
+        LOGGER.debug("created {} FREE items for additional service #{}", missing, additionalService.id());
+        return missing;
+    }
+
+    private void insertFreeItems(int serviceId, Event event, int quantity) {
+        var batchReserveParameters = new ArrayList<MapSqlParameterSource>();
+        for (int i = 0; i < quantity; i++) {
+            batchReserveParameters.add(buildInsertItemParameterSource(
+                serviceId,
+                null,
+                AdditionalServiceItem.AdditionalServiceItemStatus.FREE,
+                event,
+                0,
+                0,
+                0,
+                0
+            ));
+        }
+        int result = (int) Arrays.stream(jdbcTemplate.batchUpdate(additionalServiceItemRepository.batchInsert(), batchReserveParameters.toArray(MapSqlParameterSource[]::new)))
+            .asLongStream()
+            .sum();
+        Validate.isTrue(result == quantity, "Error while pre-generating items");
     }
 
     void bookAdditionalServiceItems(int quantity,
@@ -332,6 +397,23 @@ public class AdditionalServiceManager {
             .addValue("vatCts", vatCts)
             .addValue("discountCts", discountCts)
             .addValue("currencyCode", event.getCurrency());
+    }
+
+    /**
+     * Releases the additional service items bound to a reservation which is being cancelled or has expired:
+     * items of services with unlimited quantity are deleted, items of services with limited quantity
+     * are returned to the FREE pool. Field values bound to the items are deleted as well.
+     *
+     * @return the number of items which have been deleted or released
+     */
+    public int releaseItemsForReservation(int eventId, String reservationId) {
+        // field values must be deleted first, because the revert removes the link between item and reservation
+        int deletedValues = purchaseContextFieldRepository.deleteAllAdditionalItemsValuesForReservations(List.of(reservationId));
+        int deletedItems = additionalServiceItemRepository.deleteAdditionalServiceItemsByReservationId(eventId, reservationId);
+        int releasedItems = additionalServiceItemRepository.revertAdditionalServiceItemsByReservationId(eventId, reservationId);
+        LOGGER.debug("Deleted {} field values, deleted {} and released {} additional service items for reservation {}",
+            deletedValues, deletedItems, releasedItems, reservationId);
+        return deletedItems + releasedItems;
     }
 
     int updateStatusForReservationId(int eventId, String reservationId, AdditionalServiceItem.AdditionalServiceItemStatus additionalServiceItemStatus) {

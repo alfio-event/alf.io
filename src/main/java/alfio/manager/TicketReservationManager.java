@@ -1638,6 +1638,7 @@ public class TicketReservationManager {
 
         int deletedValues = purchaseContextFieldRepository.deleteAllValuesForTicket(ticket.getId());
         log.debug("deleting {} field values for ticket {}", deletedValues, ticket.getId());
+        additionalServiceManager.unlinkItemsFromTickets(event.getId(), List.of(ticket.getId()));
 
         auditingRepository.insert(reservationId, null, event.getId(), Audit.EventType.CANCEL_TICKET, new Date(), Audit.EntityType.TICKET, Integer.toString(ticket.getId()));
 

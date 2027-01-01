@@ -115,6 +115,13 @@ public interface PurchaseContextFieldRepository extends FieldRepository {
     @Query("delete from purchase_context_field_value fv using additional_service_item asi where asi.id = fv.additional_service_item_id_fk and asi.tickets_reservation_uuid in(:reservationIds)")
     int deleteAllAdditionalItemsValuesForReservations(@Bind("reservationIds") List<String> reservationIds);
 
+    @Query("""
+        delete from purchase_context_field_value fv using additional_service_item asi\
+         where asi.id = fv.additional_service_item_id_fk and asi.event_id_fk = :eventId\
+         and asi.additional_service_id_fk = :additionalServiceId and asi.status in\
+        """ + AdditionalServiceItemRepository.RELEASED_ITEM_STATUSES)
+    int deleteValuesForReleasedAdditionalServiceItems(@Bind("eventId") int eventId, @Bind("additionalServiceId") int additionalServiceId);
+
     @Query("delete from purchase_context_field_value fv using subscription s where s.id = fv.subscription_id_fk and s.reservation_id_fk in(:reservationIds)")
     int deleteAllSubscriptionValuesForReservations(@Bind("reservationIds") List<String> reservationIds);
 
