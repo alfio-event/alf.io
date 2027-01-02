@@ -983,7 +983,9 @@ public class EventManager {
         var existing = promoCodeRepository.findById(promoCodeId);
         var additionalServices = cleanupAdditionalServiceIds(additionalServiceIds, existing.getEventId(), existing.getCodeType());
         if(!Set.copyOf(additionalServices).equals(existing.getAdditionalServiceIds())) {
-            Validate.isTrue(promoCodeRepository.countConfirmedPromoCode(promoCodeId) == 0,
+            // wait for the reservations which are being created with this code, and block the new ones until we're done
+            promoCodeRepository.lockForCount(promoCodeId);
+            Validate.isTrue(!promoCodeRepository.isUsedByReservations(promoCodeId),
                 "Cannot modify the additional items of a code which has been used already");
         }
 

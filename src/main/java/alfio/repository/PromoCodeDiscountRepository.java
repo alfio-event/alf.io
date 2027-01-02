@@ -105,6 +105,12 @@ public interface PromoCodeDiscountRepository {
     Integer countByEventAndOrganizationId(@Bind("eventId") int eventId, @Bind("organizationId") int organizationId);
 
 
+    /**
+     * @return true if at least one reservation uses the code, including the ones which are not confirmed yet
+     */
+    @Query("select exists(select 1 from tickets_reservation where promo_code_id_fk = :id and status <> 'CANCELLED')")
+    Boolean isUsedByReservations(@Bind("id") int id);
+
     @Query("select promo_code_use from promocode_count where promo_code_id = :id")
     Integer countConfirmedPromoCode(@Bind("id") int id);
 

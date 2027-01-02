@@ -592,6 +592,16 @@ class TicketReservationManagerIntegrationTest extends BaseIntegrationTest {
             List.of(new ASReservationWithOptionalCodeModification(itemModification, Optional.empty())),
             DateUtils.addDays(new Date(), 1), Optional.of(ACCESS_CODE), Locale.ENGLISH, false, null);
 
+        // a pending reservation already counts as a use, even if the categories of the code are changed in the meantime
+        assertEquals(0, promoCodeDiscountRepository.countConfirmedPromoCode(promoCodeId));
+        assertThrows(IllegalArgumentException.class, () -> eventManager.updatePromoCode(promoCodeId,
+            event.getBegin(), event.getEnd(), 3, null, "description", "email@reference.ch", category.getId(), List.of()));
+        eventManager.updatePromoCode(promoCodeId, event.getBegin(), event.getEnd(), 3, List.of(-1), "description", "email@reference.ch", category.getId(), List.of(freeItemId));
+        assertThrows(IllegalArgumentException.class, () -> eventManager.updatePromoCode(promoCodeId,
+            event.getBegin(), event.getEnd(), 3, null, "description", "email@reference.ch", category.getId(), List.of()));
+        eventManager.updatePromoCode(promoCodeId, event.getBegin(), event.getEnd(), 3, null, "description", "email@reference.ch", category.getId(), List.of(freeItemId));
+        assertEquals(Set.of(freeItemId), promoCodeDiscountRepository.findById(promoCodeId).getAdditionalServiceIds());
+
         TotalPrice totalPrice = ticketReservationManager.totalReservationCostWithVAT(reservationId).getLeft();
         var specification = new PaymentSpecification(reservationId, null, StaticPaymentMethods.BANK_TRANSFER, totalPrice.getPriceWithVAT(),
             event, "email@example.com", new CustomerName("full name", "full", "name", event.mustUseFirstAndLastName()),
