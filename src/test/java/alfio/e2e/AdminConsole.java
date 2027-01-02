@@ -1848,12 +1848,10 @@ class AdminConsole {
      */
     void addAccessCode(String slug, String code, String categoryName, String freeOption) {
         var page = openPromoCodes(slug);
-        var menu = findInShadowRoot(page, "sl-menu:has(sl-menu-item[value='ACCESS'])");
-        // the menu of a closed dropdown is not displayed: emit the event of the selection
-        ((JavascriptExecutor) driver).executeScript("""
-            const item = arguments[0].querySelector("sl-menu-item[value='ACCESS']");
-            arguments[0].dispatchEvent(new CustomEvent('sl-select', { bubbles: true, composed: true, detail: { item } }));
-            """, menu);
+        var menuItem = findInShadowRoot(page, "sl-menu-item[value='ACCESS']");
+        // the menu of a closed dropdown is not displayed: emit the event of the selection, which bubbles up to the menu
+        ((JavascriptExecutor) driver).executeScript(
+            "arguments[0].dispatchEvent(new CustomEvent('sl-select', { bubbles: true, composed: true, detail: { item: arguments[0] } }));", menuItem);
         waitForCodeDialog(page, true);
         typeInShoelaceControl(findInShadowRoot(page, "#code-dialog [name='promoCode']"), "input", code);
         selectShoelaceOption(findInShadowRoot(page, "#code-dialog .hidden-category"), categoryName);
