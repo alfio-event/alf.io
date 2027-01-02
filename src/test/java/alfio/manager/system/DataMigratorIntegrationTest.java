@@ -118,7 +118,7 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    public void testMigration() {
+    void testMigration() {
         List<TicketCategoryModification> categories = Collections.singletonList(
                 new TicketCategoryModification(null, "default", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
                         new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),
@@ -133,7 +133,6 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
 	        dataMigrator.migrateEventsToCurrentVersion();
 	        EventMigration eventMigration = eventMigrationRepository.loadEventMigration(event.getId());
 	        assertNotNull(eventMigration);
-	        //assertEquals(buildTimestamp, eventMigration.getBuildTimestamp().toString());
 	        assertEquals(currentVersion, eventMigration.getCurrentVersion());
 
 	        List<Ticket> tickets = ticketRepository.findFreeByEventId(event.getId());
@@ -147,7 +146,7 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    public void testMigrationWithExistingRecord() {
+    void testMigrationWithExistingRecord() {
         List<TicketCategoryModification> categories = Collections.singletonList(
                 new TicketCategoryModification(null, "default", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
                         new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),
@@ -162,7 +161,6 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
 	        dataMigrator.migrateEventsToCurrentVersion();
 	        EventMigration eventMigration = eventMigrationRepository.loadEventMigration(event.getId());
 	        assertNotNull(eventMigration);
-	        //assertEquals(buildTimestamp, eventMigration.getBuildTimestamp().toString());
 	        assertEquals(currentVersion, eventMigration.getCurrentVersion());
 	
 	        List<Ticket> tickets = ticketRepository.findFreeByEventId(event.getId());
@@ -176,7 +174,7 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    public void testAlreadyMigratedEvent() {
+    void testAlreadyMigratedEvent() {
         List<TicketCategoryModification> categories = Collections.singletonList(
                 new TicketCategoryModification(null, "default", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
                         new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),
@@ -192,7 +190,6 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
 	        dataMigrator.migrateEventsToCurrentVersion();
 	        EventMigration eventMigration = eventMigrationRepository.loadEventMigration(event.getId());
 	        assertNotNull(eventMigration);
-	        //assertEquals(migrationTs.toString(), eventMigration.getBuildTimestamp().toString());
 	        assertEquals(currentVersion, eventMigration.getCurrentVersion());
 	
 	        List<Ticket> tickets = ticketRepository.findFreeByEventId(event.getId());
@@ -206,7 +203,7 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    public void testUpdateDisplayName() {
+    void testUpdateDisplayName() {
         List<TicketCategoryModification> categories = Collections.singletonList(
                 new TicketCategoryModification(null, "default", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
                         new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),
@@ -219,7 +216,6 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
 	        dataMigrator.migrateEventsToCurrentVersion();
 	        EventMigration eventMigration = eventMigrationRepository.loadEventMigration(event.getId());
 	        assertNotNull(eventMigration);
-	        //assertEquals(buildTimestamp, eventMigration.getBuildTimestamp().toString());
 	        assertEquals(currentVersion, eventMigration.getCurrentVersion());
 	
 	        Event withDescription = eventRepository.findById(event.getId());
@@ -232,7 +228,7 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    public void testUpdateTicketReservation() {
+    void testUpdateTicketReservation() {
         List<TicketCategoryModification> categories = Collections.singletonList(
                 new TicketCategoryModification(null, "default", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
                         new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),
@@ -256,7 +252,7 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    public void testFixCategoriesSize() {
+    void testFixCategoriesSize() {
         List<TicketCategoryModification> categories = Arrays.asList(
             new TicketCategoryModification(null, "default", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS -1,
                 new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),
@@ -279,7 +275,7 @@ class DataMigratorIntegrationTest extends BaseIntegrationTest {
     }
 
     @Test
-    public void testFixStuckTickets() {
+    void testFixStuckTickets() {
         List<TicketCategoryModification> categories = Collections.singletonList(
             new TicketCategoryModification(null, "default", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
                 new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),

@@ -897,6 +897,25 @@ public class EventManager {
                              PromoCodeDiscount.CodeType codeType,
                              Integer hiddenCategoryId,
                              String currencyCode) {
+        addPromoCode(promoCode, eventId, organizationId, start, end, discountAmount, discountType, categoriesId,
+            maxUsage, description, emailReference, codeType, hiddenCategoryId, currencyCode, List.of());
+    }
+
+    public void addPromoCode(String promoCode,
+                             Integer eventId,
+                             Integer organizationId,
+                             ZonedDateTime start,
+                             ZonedDateTime end,
+                             int discountAmount,
+                             DiscountType discountType,
+                             List<Integer> categoriesId,
+                             Integer maxUsage,
+                             String description,
+                             String emailReference,
+                             PromoCodeDiscount.CodeType codeType,
+                             Integer hiddenCategoryId,
+                             String currencyCode,
+                             List<Integer> additionalServiceIds) {
 
         Validate.isTrue(promoCode.length() >= 7, "min length is 7 chars");
         Validate.isTrue((eventId != null && organizationId == null) || (eventId == null && organizationId != null), "eventId or organizationId must be not null");
@@ -920,6 +939,7 @@ public class EventManager {
 
         //
         categoriesId = Optional.ofNullable(categoriesId).orElse(Collections.emptyList()).stream().filter(Objects::nonNull).toList();
+        var additionalServices = cleanupAdditionalServiceIds(additionalServiceIds, eventId, codeType);
         //
 
         if (organizationId == null) {
@@ -931,19 +951,45 @@ public class EventManager {
         }
 
         promoCodeRepository.addPromoCode(promoCode, eventId, organizationId, start, end, discountAmount, discountType,
-            Json.GSON.toJson(categoriesId), maxUsage, description, emailReference, codeType, hiddenCategoryId, currencyCode);
+            Json.GSON.toJson(categoriesId), maxUsage, description, emailReference, codeType, hiddenCategoryId, currencyCode,
+            additionalServices);
+    }
+
+    /**
+     * Additional items can only be attached to an event-level ACCESS code, since they belong to a single event.
+     */
+    private static List<Integer> cleanupAdditionalServiceIds(List<Integer> additionalServiceIds,
+                                                             Integer eventId,
+                                                             PromoCodeDiscount.CodeType codeType) {
+        var cleaned = Optional.ofNullable(additionalServiceIds).orElse(Collections.emptyList()).stream()
+            .filter(Objects::nonNull)
+            .distinct()
+            .collect(toList());
+        if(!cleaned.isEmpty()) {
+            Validate.isTrue(PromoCodeDiscount.CodeType.ACCESS == codeType, "Additional items can be given for free only by an access code");
+            Validate.notNull(eventId, "Additional items require an event-level code");
+        }
+        return cleaned;
     }
 
     public void deletePromoCode(int promoCodeId) {
         promoCodeRepository.deletePromoCode(promoCodeId);
     }
 
-    public void updatePromoCode(int promoCodeId, ZonedDateTime start, ZonedDateTime end, Integer maxUsage, List<Integer> categories, String description, String emailReference, Integer hiddenCategoryId) {
+    public void updatePromoCode(int promoCodeId, ZonedDateTime start, ZonedDateTime end, Integer maxUsage, List<Integer> categories, String description, String emailReference, Integer hiddenCategoryId, List<Integer> additionalServiceIds) {
         Validate.isTrue(StringUtils.length(description) < 1025, "Description can be maximum 1024 chars");
         Validate.isTrue(StringUtils.length(emailReference) < 257, "Description can be maximum 256 chars");
         String categoriesJson = CollectionUtils.isEmpty(categories) ? null : Json.toJson(categories);
+        var existing = promoCodeRepository.findById(promoCodeId);
+        var additionalServices = cleanupAdditionalServiceIds(additionalServiceIds, existing.getEventId(), existing.getCodeType());
+        if(!Set.copyOf(additionalServices).equals(existing.getAdditionalServiceIds())) {
+            // wait for the reservations which are being created with this code, and block the new ones until we're done
+            promoCodeRepository.lockForCount(promoCodeId);
+            Validate.isTrue(!promoCodeRepository.isUsedByReservations(promoCodeId),
+                "Cannot modify the additional items of a code which has been used already");
+        }
 
-        promoCodeRepository.updateEventPromoCode(promoCodeId, start, end, maxUsage, categoriesJson, description, emailReference, hiddenCategoryId);
+        promoCodeRepository.updateEventPromoCode(promoCodeId, start, end, maxUsage, categoriesJson, description, emailReference, hiddenCategoryId, additionalServices);
     }
 
     public List<PromoCodeDiscountWithFormattedTimeAndAmount> findPromoCodesInEvent(int eventId) {

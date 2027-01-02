@@ -62,6 +62,11 @@ public class AdditionalServicePriceContainer implements PriceContainer {
     }
 
     @Override
+    public boolean isFullyDiscounted() {
+        return getDiscount().filter(d -> d.isAdditionalServiceFree(additionalService.id())).isPresent();
+    }
+
+    @Override
     public String getCurrencyCode() {
         return currencyCode;
     }

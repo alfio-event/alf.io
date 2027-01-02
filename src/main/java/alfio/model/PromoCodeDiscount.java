@@ -19,6 +19,7 @@ package alfio.model;
 import alfio.util.Json;
 import alfio.util.MonetaryUtil;
 import ch.digitalfondue.npjt.ConstructorAnnotationRowMapper.Column;
+import tools.jackson.core.type.TypeReference;
 import com.google.gson.reflect.TypeToken;
 import lombok.Getter;
 import org.apache.commons.collections4.CollectionUtils;
@@ -28,6 +29,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -63,6 +65,11 @@ public class PromoCodeDiscount {
     private final CodeType codeType;
     private final Integer hiddenCategoryId;
     private final String currencyCode;
+    /**
+     * Additional items this code applies to. Currently only meaningful for {@link CodeType#ACCESS}
+     * codes, where each listed item is given for free.
+     */
+    private final Set<Integer> additionalServiceIds;
     
     public PromoCodeDiscount(@Column("id")int id, 
                              @Column("promo_code") String promoCode,
@@ -78,7 +85,8 @@ public class PromoCodeDiscount {
                              @Column("email_reference") String emailReference,
                              @Column("code_type") CodeType codeType,
                              @Column("hidden_category_id") Integer hiddenCategoryId,
-                             @Column("currency_code") String currencyCode) {
+                             @Column("currency_code") String currencyCode,
+                             @Column("additional_service_ids") String additionalServiceIds) {
 
         this.id = id;
         this.promoCode = promoCode;
@@ -100,6 +108,8 @@ public class PromoCodeDiscount {
         this.codeType = codeType;
         this.hiddenCategoryId = hiddenCategoryId;
         this.currencyCode = currencyCode;
+        List<Integer> additionalServices = Json.fromJson(Objects.requireNonNullElse(additionalServiceIds, "[]"), new TypeReference<>() {});
+        this.additionalServiceIds = new TreeSet<>(Objects.requireNonNullElse(additionalServices, List.of()));
     }
     
     public boolean isCurrentlyValid(ZoneId eventZoneId, ZonedDateTime now) {
@@ -123,6 +133,14 @@ public class PromoCodeDiscount {
             return CollectionUtils.isEmpty(categories) ? null : categories;
         }
         return Set.of(code.hiddenCategoryId);
+    }
+
+    /**
+     * @param additionalServiceId the additional item to check
+     * @return true if this code gives the given additional item for free
+     */
+    public boolean isAdditionalServiceFree(int additionalServiceId) {
+        return codeType == CodeType.ACCESS && additionalServiceIds.contains(additionalServiceId);
     }
 
     public boolean isDynamic() {

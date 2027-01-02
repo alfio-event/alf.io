@@ -226,7 +226,15 @@ public class OrderSummaryGenerator {
             }).toList());
 
         Optional.ofNullable(promoCodeDiscount).ifPresent(promo -> {
-            String formattedSingleAmount = "-" + (PromoCodeDiscount.DiscountType.isFixedAmount(promo.getDiscountType())  ? formatCents(promo.getDiscountAmount(), currencyCode) : (promo.getDiscountAmount()+"%"));
+            String formattedSingleAmount;
+            if (promo.getDiscountType() == PromoCodeDiscount.DiscountType.NONE) {
+                // access codes carry no discount of their own: the amount comes from the items they made free
+                formattedSingleAmount = formatCents(reservationCost.getDiscount(), currencyCode);
+            } else if (PromoCodeDiscount.DiscountType.isFixedAmount(promo.getDiscountType())) {
+                formattedSingleAmount = "-" + formatCents(promo.getDiscountAmount(), currencyCode);
+            } else {
+                formattedSingleAmount = "-" + promo.getDiscountAmount() + "%";
+            }
             summary.add(new SummaryRow(formatPromoCode(promo, ticketsToInclude, locale, purchaseContext),
                 formattedSingleAmount,
                 formattedSingleAmount,

@@ -65,9 +65,16 @@ public class PromoCodeDiscountApiController {
 
         int discount = promoCode.getDiscountValue();
 
+        var additionalServiceIds = promoCode.getAdditionalServiceIds();
+        if (!additionalServiceIds.isEmpty()) {
+            Validate.notNull(eventId, "Additional items require an event-level code");
+            accessService.checkAdditionalServicesOwnership(principal, eventId, additionalServiceIds);
+        }
+
         eventManager.addPromoCode(promoCode.getPromoCode(), eventId, organizationId, promoCode.getStart().toZonedDateTime(zoneId),
             promoCode.getEnd().toZonedDateTime(zoneId), discount, promoCode.getDiscountType(), promoCode.getCategories(), promoCode.getMaxUsage(),
-            promoCode.getDescription(), promoCode.getEmailReference(), promoCode.getCodeType(), promoCode.getHiddenCategoryId(), promoCode.getCurrencyCode());
+            promoCode.getDescription(), promoCode.getEmailReference(), promoCode.getCodeType(), promoCode.getHiddenCategoryId(), promoCode.getCurrencyCode(),
+            additionalServiceIds);
     }
 
     @PostMapping("/promo-code/{promoCodeId}")
@@ -81,9 +88,17 @@ public class PromoCodeDiscountApiController {
         accessService.checkAccessToPromoCodeEventOrganization(principal, promoCode.getEventId(), promoCode.getOrganizationId());
 
         ZoneId zoneId = zoneIdFromEventId(pcd.getEventId(), promoCode.getUtcOffset());
+        var additionalServiceIds = promoCode.getAdditionalServiceIds();
+        if (!additionalServiceIds.isEmpty()) {
+            Validate.notNull(pcd.getEventId(), "Additional items require an event-level code");
+            // the stored ones have been checked when they were added, and might have been deleted from the event since
+            var addedIds = additionalServiceIds.stream().filter(id -> !pcd.getAdditionalServiceIds().contains(id)).toList();
+            accessService.checkAdditionalServicesOwnership(principal, pcd.getEventId(), addedIds);
+        }
         eventManager.updatePromoCode(promoCodeId, promoCode.getStart().toZonedDateTime(zoneId),
             promoCode.getEnd().toZonedDateTime(zoneId), promoCode.getMaxUsage(), promoCode.getCategories(),
-            promoCode.getDescription(), promoCode.getEmailReference(), promoCode.getHiddenCategoryId());
+            promoCode.getDescription(), promoCode.getEmailReference(), promoCode.getHiddenCategoryId(),
+            additionalServiceIds);
     }
 
     private ZoneId zoneIdFromEventId(Integer eventId, Integer utcOffset) {

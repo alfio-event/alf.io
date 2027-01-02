@@ -101,6 +101,16 @@ public class ReservationCostCalculator {
         if(discountAppliedCount == 0 && promoCodeDiscount != null && promoCodeDiscount.getDiscountType() == PromoCodeDiscount.DiscountType.FIXED_AMOUNT_RESERVATION) {
             discountAppliedCount = 1;
         }
+        if(discountAppliedCount == 0) {
+            // no ticket was discounted, but the code can still have made some additional items free (access codes).
+            // freed items have no common per-unit amount, so the summary shows the total once, like a percentage discount
+            boolean freedAdditionalItems = additionalServiceItems.stream()
+                .flatMap(p -> p.getRight().stream())
+                .anyMatch(item -> item.getDiscountCts() > 0);
+            if(freedAdditionalItems) {
+                discountAppliedCount = 1;
+            }
+        }
         var reservationPriceCalculator = alfio.manager.system.ReservationPriceCalculator.from(reservation, promoCodeDiscount, tickets, purchaseContext, additionalServiceItems, subscriptions, appliedSubscription);
         var price = new TotalPrice(unitToCents(reservationPriceCalculator.getFinalPrice(), currencyCode),
             unitToCents(reservationPriceCalculator.getVAT(), currencyCode),

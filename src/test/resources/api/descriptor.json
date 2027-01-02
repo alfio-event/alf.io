@@ -33469,6 +33469,13 @@
       "PromoCodeDiscountModification" : {
         "type" : "object",
         "properties" : {
+          "additionalServiceIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
           "categories" : {
             "type" : "array",
             "items" : {
@@ -33534,6 +33541,14 @@
       "PromoCodeDiscountWithFormattedTimeAndAmount" : {
         "type" : "object",
         "properties" : {
+          "additionalServiceIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32"
+            },
+            "uniqueItems" : true
+          },
           "categories" : {
             "type" : "array",
             "items" : {

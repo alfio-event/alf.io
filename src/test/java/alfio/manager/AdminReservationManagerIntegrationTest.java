@@ -593,7 +593,7 @@ class AdminReservationManagerIntegrationTest extends BaseIntegrationTest {
 
         var result = adminReservationManager.createReservation(discountModification(category, 2, "  TEN_PERCENT "), event.getShortName(), username);
 
-        assertTrue(result.isSuccess(), () -> result.getFormattedErrors());
+        assertTrue(result.isSuccess(), result::getFormattedErrors);
         var reservation = ticketReservationRepository.findReservationById(result.getData().getLeft().getId());
         var discount = promoCodeDiscountRepository.findPromoCodeInEventOrOrganization(event.getId(), "TEN_PERCENT").orElseThrow();
         assertEquals(discount.getId(), reservation.getPromoCodeDiscountId());
@@ -646,7 +646,7 @@ class AdminReservationManagerIntegrationTest extends BaseIntegrationTest {
             hiddenCategoryId = ticketCategoryRepository.findAllTicketCategories(event.getId()).getFirst().getId();
         }
         promoCodeDiscountRepository.addPromoCode(code, event.getId(), event.getOrganizationId(), now.minusDays(1), now.plusDays(1), 10,
-            PromoCodeDiscount.DiscountType.PERCENTAGE, categoriesJson, maxUsage, code, null, codeType, hiddenCategoryId, null);
+            PromoCodeDiscount.DiscountType.PERCENTAGE, categoriesJson, maxUsage, code, null, codeType, hiddenCategoryId, null, List.of());
     }
 
     private AdminReservationModification discountModification(TicketCategory category, int attendees, String promoCode) {

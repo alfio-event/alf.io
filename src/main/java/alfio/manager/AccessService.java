@@ -676,6 +676,17 @@ public class AccessService {
         return eventAndOrgId;
     }
 
+    public void checkAdditionalServicesOwnership(Principal principal, int eventId, Collection<Integer> additionalServiceIds) {
+        checkEventOwnership(principal, eventId);
+        if (!additionalServiceIds.isEmpty()) {
+            var distinctIds = Set.copyOf(additionalServiceIds);
+            if (distinctIds.size() != additionalServiceRepository.countAdditionalServicesBelongingToEvent(eventId, distinctIds)) {
+                log.warn("denying access to additional services {} of event {}", distinctIds, eventId);
+                throw new AccessDeniedException();
+            }
+        }
+    }
+
     public void checkAdditionalServiceOwnership(Principal principal, int eventId, int additionalServiceId) {
         checkEventOwnership(principal, eventId);
         if (!additionalServiceRepository.additionalServiceExistsForEvent(additionalServiceId, eventId)) {

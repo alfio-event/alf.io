@@ -77,6 +77,11 @@ public class AdditionalServiceItemPriceContainer implements SummaryPriceContaine
     }
 
     @Override
+    public boolean isFullyDiscounted() {
+        return getDiscount().filter(d -> d.isAdditionalServiceFree(additionalService.id())).isPresent();
+    }
+
+    @Override
     public BigDecimal getTaxablePrice() {
         if(getVatStatus() == VatStatus.NONE) {
             return BigDecimal.ZERO;
@@ -85,13 +90,22 @@ public class AdditionalServiceItemPriceContainer implements SummaryPriceContaine
     }
 
     public static AdditionalServiceItemPriceContainer from(AdditionalServiceItem item, AdditionalService additionalService, PurchaseContext purchaseContext, PromoCodeDiscount discount) {
-        var discountToApply = isDiscountCompatible(discount) && additionalService.type() != AdditionalService.AdditionalServiceType.DONATION ? discount : null;
+        PromoCodeDiscount discountToApply = null;
+        if (isDiscountCompatible(discount, additionalService)) {
+            discountToApply = discount;
+        }
         return new AdditionalServiceItemPriceContainer(item, additionalService, purchaseContext.getCurrency(), discountToApply, purchaseContext.getVatStatus(), purchaseContext.getVat());
     }
 
-    private static boolean isDiscountCompatible(PromoCodeDiscount discount) {
-        return discount != null
-            && discount.getCodeType() == PromoCodeDiscount.CodeType.DISCOUNT
+    private static boolean isDiscountCompatible(PromoCodeDiscount discount, AdditionalService additionalService) {
+        if (discount == null || additionalService.type() == AdditionalService.AdditionalServiceType.DONATION) {
+            return false;
+        }
+        // an access code can give a selected additional item for free
+        if (discount.isAdditionalServiceFree(additionalService.id())) {
+            return true;
+        }
+        return discount.getCodeType() == PromoCodeDiscount.CodeType.DISCOUNT
             && discount.getDiscountType() == PromoCodeDiscount.DiscountType.PERCENTAGE;
     }
 }

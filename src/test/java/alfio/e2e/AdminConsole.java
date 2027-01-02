@@ -18,36 +18,29 @@ package alfio.e2e;
 
 import alfio.model.transaction.PaymentProxy;
 import org.openqa.selenium.*;
+import org.openqa.selenium.NoSuchElementException;
 import org.openqa.selenium.support.ui.WebDriverWait;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.Base64;
-import java.util.EnumSet;
-import java.math.BigDecimal;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import static alfio.e2e.E2EUtils.*;
+import static alfio.e2e.E2EUtils.clickWithJs;
+import static alfio.e2e.E2EUtils.scrollTo;
 import static java.util.Objects.requireNonNull;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.openqa.selenium.support.ui.ExpectedConditions.*;
 
 /**
@@ -1808,6 +1801,128 @@ class AdminConsole {
             today.minusDays(1).toString(), today.plusDays(2).toString());
         assertEquals(200L, result.get("status"), () -> "cannot add discount code " + code + ": " + result);
         LOGGER.info("added discount code {} to {}", code, slug);
+    }
+
+    /**
+     * Adds an optional additional option with a fixed price to the event, on sale from yesterday to tomorrow, through
+     * the API used by the additional options page
+     */
+    @SuppressWarnings("unchecked")
+    void addAdditionalOption(String slug, String title, int price) {
+        openEventDetail(slug);
+        var today = LocalDate.now();
+        var result = (Map<String, Object>) ((JavascriptExecutor) driver).executeAsyncScript("""
+            const [baseUrl, slug, title, price, start, end, done] = arguments;
+            const csrfHeader = document.querySelector('meta[name=_csrf_header]').getAttribute('content');
+            const csrf = document.querySelector('meta[name=_csrf]').getAttribute('content');
+            fetch(baseUrl + '/admin/api/events/' + slug, { credentials: 'include' })
+                .then(r => r.json())
+                .then(({ event }) => fetch(baseUrl + '/admin/api/event/' + event.id + '/additional-services', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: {'Content-Type': 'application/json', [csrfHeader]: csrf},
+                    body: JSON.stringify({
+                        type: 'SUPPLEMENT',
+                        supplementPolicy: 'OPTIONAL_MAX_AMOUNT_PER_RESERVATION',
+                        price: price,
+                        fixPrice: true,
+                        ordinal: 0,
+                        availableQuantity: 10,
+                        maxQtyPerOrder: 1,
+                        inception: { date: start, time: '00:00' },
+                        expiration: { date: end, time: '09:00' },
+                        vatType: 'INHERITED',
+                        additionalServiceFields: [],
+                        title: [{ locale: 'en', value: title, type: 'TITLE' }],
+                        description: [{ locale: 'en', value: title, type: 'DESCRIPTION' }]
+                    })
+                }))
+                .then(r => r.text().then(body => done({ status: r.status, body: body })), e => done({ status: 0, body: String(e) }));
+            """, serverBaseUrl, slug, title, price, today.minusDays(1).toString(), today.plusDays(1).toString());
+        assertEquals(200L, result.get("status"), () -> "cannot add additional option " + title + ": " + result);
+        LOGGER.info("added additional option {} to {}", title, slug);
+    }
+
+    /**
+     * Adds an access code from the promo codes page, selecting an additional option to give for free
+     */
+    void addAccessCode(String slug, String code, String categoryName, String freeOption) {
+        var page = openPromoCodes(slug);
+        var menuItem = findInShadowRoot(page, "sl-menu-item[value='ACCESS']");
+        // the menu of a closed dropdown is not displayed: emit the event of the selection, which bubbles up to the menu
+        ((JavascriptExecutor) driver).executeScript(
+            "arguments[0].dispatchEvent(new CustomEvent('sl-select', { bubbles: true, composed: true, detail: { item: arguments[0] } }));", menuItem);
+        waitForCodeDialog(page, true);
+        typeInShoelaceControl(findInShadowRoot(page, "#code-dialog [name='promoCode']"), "input", code);
+        selectShoelaceOption(findInShadowRoot(page, "#code-dialog .hidden-category"), categoryName);
+        setShoelaceSwitch(freeOptionCheckbox(page, freeOption), true);
+        LOGGER.info("adding access code {} to {}", code, slug);
+        saveCodeDialog(page);
+    }
+
+    /**
+     * Changes only the description of an access code, from the promo codes page
+     */
+    void editAccessCodeDescription(String slug, String code, String description) {
+        var page = openPromoCodes(slug);
+        clickWithJs(driver, accessCodeRow(page, code).findElement(By.cssSelector("sl-icon-button[name='pencil']")));
+        waitForCodeDialog(page, true);
+        typeInShoelaceControl(findInShadowRoot(page, "#code-dialog sl-textarea[name='description']"), "textarea", description);
+        saveCodeDialog(page);
+        new WebDriverWait(driver, Duration.ofSeconds(30))
+            .ignoring(StaleElementReferenceException.class)
+            .withMessage(() -> "the description of " + code + " has not been updated")
+            .until(_ -> accessCodeRow(page, code).getText().contains(description));
+    }
+
+    /**
+     * The free additional options of an access code, as displayed in the list of the promo codes page after a reload
+     * @return an empty string if the code doesn't have any
+     */
+    String accessCodeFreeOptions(String slug, String code) {
+        var page = openPromoCodes(slug);
+        return accessCodeRow(page, code).findElements(By.cssSelector(".free-item-names")).stream()
+            .map(WebElement::getText)
+            .findFirst()
+            .orElse("");
+    }
+
+    private WebElement openPromoCodes(String slug) {
+        driver.navigate().to(serverBaseUrl + "/admin/events/" + slug + "/promo-codes");
+        var page = wait.until(presenceOfElementLocated(By.tagName("alfio-promo-code")));
+        // rendered once the data has loaded
+        findInShadowRoot(page, ".code-section");
+        return page;
+    }
+
+    private WebElement accessCodeRow(WebElement page, String code) {
+        return new WebDriverWait(driver, Duration.ofSeconds(30))
+            .ignoring(StaleElementReferenceException.class)
+            .withMessage(() -> "code " + code + " is not in the list")
+            .until(_ -> shadowRows(page).stream()
+                .filter(row -> row.findElements(By.cssSelector(".promo-code-name")).stream().anyMatch(name -> name.getText().strip().equals(code)))
+                .findFirst()
+                .orElse(null));
+    }
+
+    private WebElement freeOptionCheckbox(WebElement page, String title) {
+        return wait.until(_ -> findAllInShadowRoot(page, "#code-dialog .free-items sl-checkbox").stream()
+            .filter(checkbox -> checkbox.getDomProperty("textContent").strip().equals(title))
+            .findFirst()
+            .orElse(null));
+    }
+
+    private void saveCodeDialog(WebElement page) {
+        clickWithJs(driver, findInShadowRoot(page, "#code-dialog sl-button[variant='warning']"));
+        waitForCodeDialog(page, false);
+    }
+
+    private void waitForCodeDialog(WebElement page, boolean open) {
+        new WebDriverWait(driver, Duration.ofSeconds(30))
+            .ignoring(StaleElementReferenceException.class)
+            .withMessage(() -> "the code dialog is not in the expected state (open: " + open + "). Errors: "
+                + findAllInShadowRoot(page, "#code-dialog sl-alert, #code-dialog .error").stream().map(WebElement::getText).toList())
+            .until(_ -> findAllInShadowRoot(page, "#code-dialog[open]").isEmpty() != open);
     }
 
     /**
