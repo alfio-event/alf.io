@@ -69,6 +69,35 @@ class ReservationFlow {
         page3BankTransferPayment();
     }
 
+    /**
+     * The price of an additional option, as displayed on the event page to an attendee without a code
+     */
+    String additionalOptionPrice(String title) {
+        driver.navigate().to(eventUrl);
+        return displayedOptionPrice(title);
+    }
+
+    /**
+     * The price of an additional option, as displayed on the event page after following the link of an access code
+     */
+    String additionalOptionPriceWithCode(String title, String accessCode) {
+        driver.navigate().to(eventUrl + "?code=" + accessCode);
+        // the category unlocked by the code is displayed once the code has been applied, together with the new prices
+        wait.until(presenceOfElementLocated(By.cssSelector(".ticket-category-restricted")));
+        return displayedOptionPrice(title);
+    }
+
+    private String displayedOptionPrice(String title) {
+        return new WebDriverWait(driver, Duration.ofSeconds(30))
+            .ignoring(StaleElementReferenceException.class)
+            .withMessage(() -> "additional option " + title + " is not displayed")
+            .until(d -> d.findElements(By.cssSelector("app-additional-service")).stream()
+                .filter(option -> option.findElement(By.cssSelector(".item-title")).getText().strip().equals(title))
+                .map(option -> option.findElement(By.cssSelector(".item-price")).getText().strip())
+                .findFirst()
+                .orElse(null));
+    }
+
     private void reserveTicket(String lastName) {
         driver.navigate().to(eventUrl);
         wait.until(presenceOfElementLocated(By.cssSelector("div.markdown-content")));

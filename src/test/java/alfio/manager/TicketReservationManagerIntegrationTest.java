@@ -102,6 +102,10 @@ class TicketReservationManagerIntegrationTest extends BaseIntegrationTest {
     @Autowired
     private AdditionalServiceRepository additionalServiceRepository;
     @Autowired
+    private AdditionalServiceItemRepository additionalServiceItemRepository;
+    @Autowired
+    private PromoCodeDiscountRepository promoCodeDiscountRepository;
+    @Autowired
     private SpecialPriceTokenGenerator specialPriceTokenGenerator;
     @Autowired
     private WaitingQueueSubscriptionProcessor waitingQueueSubscriptionProcessor;
@@ -470,6 +474,141 @@ class TicketReservationManagerIntegrationTest extends BaseIntegrationTest {
 
         return Triple.of(event, category, reservationId);
 
+    }
+
+    /**
+     * @return the event, its hidden category, and the additional item the access code gives for free
+     */
+    private Triple<Event, TicketCategory, Integer> initEventWithAccessCodeAndFreeItem() {
+        List<TicketCategoryModification> categories = Collections.singletonList(
+            new TicketCategoryModification(null, "hidden", TicketCategory.TicketAccessType.INHERIT, AVAILABLE_SEATS,
+                new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),
+                new DateTimeModification(LocalDate.now(ClockProvider.clock()), LocalTime.now(ClockProvider.clock())),
+                DESCRIPTION, BigDecimal.TEN, true, "", true, null, null, null, null, null, 0, null, null, AlfioMetadata.empty()));
+        Event event = initEvent(categories, organizationRepository, userManager, eventManager, eventRepository).getKey();
+
+        TicketCategory category = ticketCategoryRepository.findAllTicketCategories(event.getId()).stream().filter(TicketCategory::isAccessRestricted).findFirst().orElseThrow();
+        specialPriceTokenGenerator.generatePendingCodesForCategory(category.getId());
+
+        int freeItemId = additionalServiceRepository.insert(event.getId(), 4000, true, 1, -1, 5, ZonedDateTime.now(ClockProvider.clock()).minusHours(1), ZonedDateTime.now(ClockProvider.clock()).plusHours(1), BigDecimal.TEN, AdditionalService.VatType.INHERITED, AdditionalService.AdditionalServiceType.SUPPLEMENT, AdditionalService.SupplementPolicy.OPTIONAL_UNLIMITED_AMOUNT, null, null).getKey();
+
+        eventManager.addPromoCode(ACCESS_CODE, event.getId(), null, event.getBegin(), event.getEnd(), 0, null, null, 3,
+            "description", "email@reference.ch", PromoCodeDiscount.CodeType.ACCESS, category.getId(), null, List.of(freeItemId));
+
+        return Triple.of(event, category, freeItemId);
+    }
+
+    @Test
+    void testAccessCodeGivesSelectedAdditionalItemForFree() {
+        var context = initEventWithAccessCodeAndFreeItem();
+        Event event = context.getLeft();
+        TicketCategory category = context.getMiddle();
+        int freeItemId = context.getRight();
+
+        // a second item, not listed on the code, which must still be charged
+        var paidItemKey = additionalServiceRepository.insert(event.getId(), 500, true, 2, -1, 5, ZonedDateTime.now(ClockProvider.clock()).minusHours(1), ZonedDateTime.now(ClockProvider.clock()).plusHours(1), BigDecimal.TEN, AdditionalService.VatType.INHERITED, AdditionalService.AdditionalServiceType.SUPPLEMENT, AdditionalService.SupplementPolicy.OPTIONAL_UNLIMITED_AMOUNT, null, null);
+
+        TicketReservationModification tr = new TicketReservationModification();
+        tr.setAmount(1);
+        tr.setTicketCategoryId(category.getId());
+        var mod = new TicketReservationWithOptionalCodeModification(tr, Optional.empty());
+
+        // two units of the free item, to prove the quantity limit is the item's own configuration
+        var freeItemModification = new AdditionalServiceReservationModification();
+        freeItemModification.setAdditionalServiceId(freeItemId);
+        freeItemModification.setQuantity(2);
+        var paidItemModification = new AdditionalServiceReservationModification();
+        paidItemModification.setAdditionalServiceId(paidItemKey.getKey());
+        paidItemModification.setQuantity(1);
+        var additionalServices = List.of(
+            new ASReservationWithOptionalCodeModification(freeItemModification, Optional.empty()),
+            new ASReservationWithOptionalCodeModification(paidItemModification, Optional.empty()));
+
+        String reservationId = ticketReservationManager.createTicketReservation(event, Collections.singletonList(mod), additionalServices, DateUtils.addDays(new Date(), 1), Optional.of(ACCESS_CODE), Locale.ENGLISH, false, null);
+
+        Pair<TotalPrice, Optional<PromoCodeDiscount>> priceAndDiscount = ticketReservationManager.totalReservationCostWithVAT(reservationId);
+        TotalPrice totalPrice = priceAndDiscount.getLeft();
+        assertTrue(priceAndDiscount.getRight().isPresent());
+        assertEquals(ACCESS_CODE, priceAndDiscount.getRight().get().getPromoCode());
+
+        // ticket (10.00) + paid item (5.00); the two free items (2 * 40.00) are fully discounted
+        assertEquals(1500, totalPrice.getPriceWithVAT());
+        assertEquals(-8000, totalPrice.getDiscount());
+        assertEquals(1, totalPrice.getDiscountAppliedCount());
+
+        var itemsByService = additionalServiceItemRepository.findByReservationUuid(event.getId(), reservationId)
+            .stream()
+            .collect(Collectors.groupingBy(AdditionalServiceItem::getAdditionalServiceId));
+
+        var freeItems = itemsByService.get(freeItemId);
+        assertEquals(2, freeItems.size());
+        freeItems.forEach(item -> {
+            assertEquals(4000, item.getSrcPriceCts());
+            assertEquals(4000, item.getDiscountCts());
+            assertEquals(0, item.getFinalPriceCts());
+            assertEquals(0, item.getVatCts());
+        });
+
+        var paidItems = itemsByService.get(paidItemKey.getKey());
+        assertEquals(1, paidItems.size());
+        assertEquals(500, paidItems.get(0).getSrcPriceCts());
+        assertEquals(0, paidItems.get(0).getDiscountCts());
+        assertEquals(500, paidItems.get(0).getFinalPriceCts());
+
+        // the free items must not consume the code usage, which is counted on tickets only
+        OrderSummary orderSummary = ticketReservationManager.orderSummaryForReservationId(reservationId, event);
+        assertEquals("15.00", orderSummary.getTotalPrice());
+        assertEquals(1, orderSummary.getTicketAmount());
+        var discountRow = orderSummary.getSummary().stream()
+            .filter(r -> r.getType() == SummaryRow.SummaryType.PROMOTION_CODE)
+            .findFirst()
+            .orElseThrow();
+        assertEquals("-80.00", discountRow.getSubTotal());
+        assertEquals("-80.00", discountRow.getPrice());
+    }
+
+    @Test
+    void testFreeAdditionalItemsCannotBeChangedOnceTheCodeHasBeenUsed() {
+        var context = initEventWithAccessCodeAndFreeItem();
+        Event event = context.getLeft();
+        TicketCategory category = context.getMiddle();
+        int freeItemId = context.getRight();
+        int promoCodeId = promoCodeDiscountRepository.findPromoCodeInEventOrOrganization(event.getId(), ACCESS_CODE).orElseThrow().getId();
+
+        // while the code is unused the selection can still be changed
+        eventManager.updatePromoCode(promoCodeId, event.getBegin(), event.getEnd(), 3, null, "description", "email@reference.ch", category.getId(), List.of());
+        assertEquals(Set.of(), promoCodeDiscountRepository.findById(promoCodeId).getAdditionalServiceIds());
+        eventManager.updatePromoCode(promoCodeId, event.getBegin(), event.getEnd(), 3, null, "description", "email@reference.ch", category.getId(), List.of(freeItemId));
+
+        TicketReservationModification tr = new TicketReservationModification();
+        tr.setAmount(1);
+        tr.setTicketCategoryId(category.getId());
+        var mod = new TicketReservationWithOptionalCodeModification(tr, Optional.empty());
+        var itemModification = new AdditionalServiceReservationModification();
+        itemModification.setAdditionalServiceId(freeItemId);
+        itemModification.setQuantity(1);
+
+        String reservationId = ticketReservationManager.createTicketReservation(event, Collections.singletonList(mod),
+            List.of(new ASReservationWithOptionalCodeModification(itemModification, Optional.empty())),
+            DateUtils.addDays(new Date(), 1), Optional.of(ACCESS_CODE), Locale.ENGLISH, false, null);
+
+        TotalPrice totalPrice = ticketReservationManager.totalReservationCostWithVAT(reservationId).getLeft();
+        var specification = new PaymentSpecification(reservationId, null, StaticPaymentMethods.BANK_TRANSFER, totalPrice.getPriceWithVAT(),
+            event, "email@example.com", new CustomerName("full name", "full", "name", event.mustUseFirstAndLastName()),
+            "billing address", null, Locale.ENGLISH, true, false, null, "IT", "123456", VatStatus.INCLUDED, true, false);
+        assertTrue(ticketReservationManager.performPayment(specification, totalPrice, PaymentProxy.OFFLINE, StaticPaymentMethods.BANK_TRANSFER, null).isSuccessful());
+        assertEquals(1, promoCodeDiscountRepository.countConfirmedPromoCode(promoCodeId));
+
+        // the code has been used: we must still be able to tell why the item was purchased free of charge
+        assertThrows(IllegalArgumentException.class, () -> eventManager.updatePromoCode(promoCodeId,
+            event.getBegin(), event.getEnd(), 3, null, "description", "email@reference.ch", category.getId(), List.of()));
+        assertEquals(Set.of(freeItemId), promoCodeDiscountRepository.findById(promoCodeId).getAdditionalServiceIds());
+
+        // ... but the other settings remain editable
+        eventManager.updatePromoCode(promoCodeId, event.getBegin(), event.getEnd(), 5, null, "new description", "email@reference.ch", category.getId(), List.of(freeItemId));
+        var updated = promoCodeDiscountRepository.findById(promoCodeId);
+        assertEquals("new description", updated.getDescription());
+        assertEquals(5, updated.getMaxUsage());
     }
 
     @Test

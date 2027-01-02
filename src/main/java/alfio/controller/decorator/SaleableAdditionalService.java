@@ -78,7 +78,13 @@ public class SaleableAdditionalService implements PriceContainer {
     @Override
     public Optional<PromoCodeDiscount> getDiscount() {
         return Optional.ofNullable(promoCodeDiscount)
-            .filter(x -> x.getCodeType() == PromoCodeDiscount.CodeType.DISCOUNT && type() != AdditionalService.AdditionalServiceType.DONATION);
+            .filter(x -> type() != AdditionalService.AdditionalServiceType.DONATION
+                && (x.getCodeType() == PromoCodeDiscount.CodeType.DISCOUNT || x.isAdditionalServiceFree(id())));
+    }
+
+    @Override
+    public boolean isFullyDiscounted() {
+        return getDiscount().filter(d -> d.isAdditionalServiceFree(id())).isPresent();
     }
 
     @Override
@@ -108,7 +114,9 @@ public class SaleableAdditionalService implements PriceContainer {
 
     public boolean getSupportsDiscount() {
         return type() != AdditionalService.AdditionalServiceType.DONATION && fixPrice()
-            && promoCodeDiscount != null && promoCodeDiscount.getCodeType() == PromoCodeDiscount.CodeType.DISCOUNT;
+            && promoCodeDiscount != null
+            && (promoCodeDiscount.getCodeType() == PromoCodeDiscount.CodeType.DISCOUNT
+                || promoCodeDiscount.isAdditionalServiceFree(id()));
     }
 
     public String getDiscountedPrice() {

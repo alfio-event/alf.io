@@ -28,6 +28,8 @@ import static org.mockito.Mockito.when;
 
 class AdditionalServiceItemPriceContainerTest {
 
+    private static final int ADDITIONAL_SERVICE_ID = 42;
+
     private AdditionalServiceItem additionalServiceItem;
     private AdditionalService additionalService;
     private Event event;
@@ -78,5 +80,56 @@ class AdditionalServiceItemPriceContainerTest {
         var priceContainer = AdditionalServiceItemPriceContainer.from(additionalServiceItem, additionalService, event, discount);
         assertNotNull(priceContainer);
         assertFalse(priceContainer.getDiscount().isPresent());
+    }
+
+    @Test
+    void accessCodeMakesListedItemFree() {
+        when(additionalService.id()).thenReturn(ADDITIONAL_SERVICE_ID);
+        when(additionalService.type()).thenReturn(AdditionalService.AdditionalServiceType.SUPPLEMENT);
+        when(additionalService.vatType()).thenReturn(AdditionalService.VatType.INHERITED);
+        when(additionalServiceItem.getSrcPriceCts()).thenReturn(4000);
+        when(discount.getDiscountType()).thenReturn(PromoCodeDiscount.DiscountType.NONE);
+        when(discount.getCodeType()).thenReturn(PromoCodeDiscount.CodeType.ACCESS);
+        when(discount.isAdditionalServiceFree(ADDITIONAL_SERVICE_ID)).thenReturn(true);
+
+        var priceContainer = AdditionalServiceItemPriceContainer.from(additionalServiceItem, additionalService, event, discount);
+
+        assertTrue(priceContainer.getDiscount().isPresent());
+        assertTrue(priceContainer.isFullyDiscounted());
+        assertEquals(new BigDecimal("40.00"), priceContainer.getAppliedDiscount());
+        assertEquals(new BigDecimal("0.00"), priceContainer.getFinalPrice());
+        assertEquals(new BigDecimal("0.00"), priceContainer.getTaxablePrice());
+        assertEquals(new BigDecimal("0.00"), priceContainer.getVAT());
+    }
+
+    @Test
+    void accessCodeLeavesUnlistedItemAlone() {
+        when(additionalService.id()).thenReturn(ADDITIONAL_SERVICE_ID);
+        when(additionalService.type()).thenReturn(AdditionalService.AdditionalServiceType.SUPPLEMENT);
+        when(additionalServiceItem.getSrcPriceCts()).thenReturn(4000);
+        when(discount.getDiscountType()).thenReturn(PromoCodeDiscount.DiscountType.NONE);
+        when(discount.getCodeType()).thenReturn(PromoCodeDiscount.CodeType.ACCESS);
+        when(discount.isAdditionalServiceFree(ADDITIONAL_SERVICE_ID)).thenReturn(false);
+
+        var priceContainer = AdditionalServiceItemPriceContainer.from(additionalServiceItem, additionalService, event, discount);
+
+        assertFalse(priceContainer.getDiscount().isPresent());
+        assertFalse(priceContainer.isFullyDiscounted());
+        assertEquals(BigDecimal.ZERO, priceContainer.getAppliedDiscount());
+    }
+
+    @Test
+    void accessCodeNeverFreesADonation() {
+        when(additionalService.id()).thenReturn(ADDITIONAL_SERVICE_ID);
+        when(additionalService.type()).thenReturn(AdditionalService.AdditionalServiceType.DONATION);
+        when(additionalServiceItem.getSrcPriceCts()).thenReturn(4000);
+        when(discount.getCodeType()).thenReturn(PromoCodeDiscount.CodeType.ACCESS);
+        when(discount.isAdditionalServiceFree(ADDITIONAL_SERVICE_ID)).thenReturn(true);
+
+        var priceContainer = AdditionalServiceItemPriceContainer.from(additionalServiceItem, additionalService, event, discount);
+
+        assertFalse(priceContainer.getDiscount().isPresent());
+        assertFalse(priceContainer.isFullyDiscounted());
+        assertEquals(BigDecimal.ZERO, priceContainer.getAppliedDiscount());
     }
 }

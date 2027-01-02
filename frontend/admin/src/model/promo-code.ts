@@ -20,6 +20,7 @@ export interface PromoCodeDiscount {
     emailReference: string;
     codeType: PromoCodeType;
     hiddenCategoryId: number | null;
+    additionalServiceIds: number[];
     currencyCode: string;
     formattedDiscountAmount: string | null;
     currentlyValid: boolean;
@@ -66,6 +67,8 @@ export interface PromoCodeFormData {
     emailReference: string;
     codeType: PromoCodeType;
     hiddenCategoryId: number | null;
+    // additional options given for free, only for the access codes of an event
+    additionalServiceIds: number[];
     currencyCode: string;
     eventId: number | null;
     organizationId: number | null;
@@ -80,6 +83,8 @@ export interface PromoCodeSettingsData {
     emailReference: string;
     categories: number[];
     hiddenCategoryId: number | null;
+    // additional options given for free, only for the access codes of an event
+    additionalServiceIds: number[];
     eventId: number | null;
     organizationId: number;
     utcOffset?: number;

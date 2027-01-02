@@ -24,11 +24,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 
 import java.math.BigDecimal;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 @Getter
 public class PromoCodeDiscountModification {
@@ -48,6 +46,10 @@ public class PromoCodeDiscountModification {
     private final String emailReference;
     private final PromoCodeDiscount.CodeType codeType;
     private final Integer hiddenCategoryId;
+    /**
+     * Additional items given for free by this code. Only supported by {@link PromoCodeDiscount.CodeType#ACCESS} codes.
+     */
+    private final List<Integer> additionalServiceIds;
 
 
     @JsonCreator
@@ -66,7 +68,8 @@ public class PromoCodeDiscountModification {
         @JsonProperty("description") String description,
         @JsonProperty("emailReference") String emailReference,
         @JsonProperty("codeType") PromoCodeDiscount.CodeType codeType,
-        @JsonProperty("hiddenCategoryId") Integer hiddenCategoryId) {
+        @JsonProperty("hiddenCategoryId") Integer hiddenCategoryId,
+        @JsonProperty("additionalServiceIds") List<Integer> additionalServiceIds) {
 
         this.organizationId = organizationId;
         this.eventId = eventId;
@@ -76,19 +79,26 @@ public class PromoCodeDiscountModification {
         this.discountAmount = discountAmount;
         this.currencyCode = currencyCode;
         this.discountType = discountType;
-        this.categories = Optional.ofNullable(categories).map(l -> l.stream().filter(Objects::nonNull).collect(Collectors.toList())).orElse(Collections.emptyList());
+        this.categories = filterNonNull(categories);
         this.utcOffset = utcOffset;
         this.maxUsage = maxUsage;
         this.description = description;
         this.emailReference = emailReference;
         this.codeType = Optional.ofNullable(codeType).orElse(PromoCodeDiscount.CodeType.DISCOUNT);
         this.hiddenCategoryId = hiddenCategoryId;
+        this.additionalServiceIds = filterNonNull(additionalServiceIds);
     }
-    
+
+    private static List<Integer> filterNonNull(List<Integer> values) {
+        return Optional.ofNullable(values)
+            .map(l -> l.stream().filter(Objects::nonNull).toList())
+            .orElse(List.of());
+    }
+
     private int getDiscountAsPercent() {
         return Optional.ofNullable(discountAmount).map(BigDecimal::intValue).orElse(0);
     }
-    
+
     private int getDiscountInCents(String currencyCode) {
         return MonetaryUtil.unitToCents(discountAmount, currencyCode);
     }

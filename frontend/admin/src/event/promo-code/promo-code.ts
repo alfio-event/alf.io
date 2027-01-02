@@ -33,12 +33,14 @@ import {
 import {nextSort, sortableHeader, sortItems, SortState, SortValue} from '../../service/table-sort.ts';
 import {dispatchFeedback} from '../../model/dom-events.ts';
 import {EventService} from '../../service/event.ts';
+import {AdditionalItemService} from '../../service/additional-item.ts';
+import {AdditionalItem} from '../../model/additional-item.ts';
 import {downloadCsv, fetchJson} from '../../service/helpers.ts';
 import {localizedTitle} from '../../service/reservation-format.ts';
 import '../../components/format-date.ts';
 import '../../components/pagination-bar.ts';
 import type {AlfioPageChange} from '../../components/pagination-bar.ts';
-import type {SlDialog, SlInput, SlRequestCloseEvent, SlSelect, SlSwitch, SlTextarea} from '@shoelace-style/shoelace';
+import type {SlCheckbox, SlDialog, SlInput, SlRequestCloseEvent, SlSelect, SlSwitch, SlTextarea} from '@shoelace-style/shoelace';
 import {emptyState} from '../../components/empty-state.ts';
 import {taskContent} from '../../components/task-content.ts';
 import {
@@ -79,6 +81,8 @@ interface CodeFormValues {
     categories: string[];
     // the category unlocked by an access code
     hiddenCategoryId: string;
+    // the additional options given for free by an access code
+    freeItems: string[];
     description: string;
     emailReference: string;
 }
@@ -139,6 +143,8 @@ interface LoadData {
     restrictedCategories: TicketCategory[];
     validCategories: TicketCategory[];
     ticketCategoriesById: Record<number, TicketCategory>;
+    // the additional options that an access code can give for free
+    additionalItems: AdditionalItem[];
     currencies: AvailableCurrency[];
     event: AlfioEvent | null;
     forEvent: boolean;
@@ -146,7 +152,7 @@ interface LoadData {
 }
 
 interface EditingState {
-    code: PromoCodeDiscount;
+    code: PromoCodeWithUsage;
     data: LoadData;
 }
 
@@ -171,6 +177,7 @@ function emptyCodeForm(): CodeFormValues {
         currencyCode: 'USD',
         categories: [],
         hiddenCategoryId: '',
+        freeItems: [],
         description: '',
         emailReference: '',
     };
@@ -193,6 +200,17 @@ function optionalEmail(value: unknown): string | undefined {
         return undefined;
     }
     return emailAddress(value);
+}
+
+/**
+ * The title of an additional option in all its languages, as the organizer knows it
+ */
+function itemTitle(item: AdditionalItem): string {
+    const titles = item.title.filter(text => text.type === 'TITLE' && text.value).map(text => text.value);
+    if (titles.length === 0) {
+        return `#${item.id}`;
+    }
+    return titles.join(' / ');
 }
 
 @customElement('alfio-promo-code')
@@ -347,6 +365,11 @@ export class PromoCode extends LitElement {
                 }
             }
 
+            let additionalItems: AdditionalItem[] = [];
+            if (forEvent && ev) {
+                additionalItems = (await AdditionalItemService.loadAll({eventId: ev.id})).filter(item => item.type === 'SUPPLEMENT');
+            }
+
             let currencies: AvailableCurrency[] = [];
             if (!forEvent) {
                 const currencyResult = await fetchJson<AvailableCurrency[]>('/admin/api/utils/currencies');
@@ -362,6 +385,7 @@ export class PromoCode extends LitElement {
                 restrictedCategories,
                 validCategories,
                 ticketCategoriesById,
+                additionalItems,
                 currencies,
                 event: ev ?? null,
                 forEvent,
@@ -400,6 +424,11 @@ export class PromoCode extends LitElement {
                 gap: var(--sl-spacing-small);
                 min-width: 0;
                 order: 1;
+            }
+
+            .free-items sl-checkbox {
+                display: block;
+                margin-top: var(--sl-spacing-x-small);
             }
 
             .category-badge::part(base) {
@@ -740,9 +769,11 @@ export class PromoCode extends LitElement {
     private downloadCodes(codes: PromoCodeWithUsage[], data: LoadData, isAccess: boolean): void {
         const csv = Papa.unparse(codes.map(code => {
             let discount = {};
+            let freeItems = {};
             let categoryIds: Array<number | null | undefined> = code.categories ?? [];
             if (isAccess) {
                 categoryIds = [code.hiddenCategoryId];
+                freeItems = {'Free additional options': this.freeItemNames(code, data)};
             } else {
                 discount = {Amount: code.formattedDiscountAmount ?? code.discountAmount, 'Discount type': code.discountType, Currency: code.currencyCode};
             }
@@ -753,6 +784,7 @@ export class PromoCode extends LitElement {
                 ...discount,
                 Categories: categoryIds.filter(id => id != null)
                     .map(id => data.ticketCategoriesById[id!]?.name ?? id).join(', '),
+                ...freeItems,
                 Description: code.description, Contact: code.emailReference,
             };
         }), {escapeFormulae: true});
@@ -786,6 +818,16 @@ export class PromoCode extends LitElement {
             return code.utcStart;
         }
         return code.utcEnd;
+    }
+
+    private freeItemNames(code: PromoCodeDiscount, data: LoadData): string {
+        return (code.additionalServiceIds ?? []).map(id => {
+            const item = data.additionalItems.find(i => i.id === id);
+            if (item == null) {
+                return `#${id}`;
+            }
+            return itemTitle(item);
+        }).join(', ');
     }
 
     private categoryName(id: number, data: LoadData): string | number {
@@ -906,7 +948,12 @@ export class PromoCode extends LitElement {
 
     private renderCategories(code: PromoCodeDiscount, data: LoadData): TemplateResult {
         if (code.codeType === 'ACCESS' && code.hiddenCategoryId) {
-            return html`<td data-label=${t('admin.categories.title')}><sl-badge variant="neutral" class="category-badge" pill>${this.categoryName(code.hiddenCategoryId, data)}</sl-badge></td>`;
+            return html`
+                <td data-label=${t('admin.categories.title')}>
+                    <sl-badge variant="neutral" class="category-badge" pill>${this.categoryName(code.hiddenCategoryId, data)}</sl-badge>
+                    ${when(code.additionalServiceIds?.length > 0, () => html`<div class="text-muted free-item-names">${t('admin.promo-code.free-items.list', this.freeItemNames(code, data))}</div>`)}
+                </td>
+            `;
         }
 
         if (code.categories && code.categories.length > 0) {
@@ -928,7 +975,7 @@ export class PromoCode extends LitElement {
 
     // ── Add / edit code dialog ──
 
-    private async openCodeDialog(data: LoadData, codeType: PromoCodeType, code?: PromoCodeDiscount): Promise<void> {
+    private async openCodeDialog(data: LoadData, codeType: PromoCodeType, code?: PromoCodeWithUsage): Promise<void> {
         if (this.saving) return;
         this.validationErrors = {};
         this.editingState = null;
@@ -961,6 +1008,7 @@ export class PromoCode extends LitElement {
             currencyCode: code?.currencyCode ?? 'USD',
             categories,
             hiddenCategoryId,
+            freeItems: (code?.additionalServiceIds ?? []).map(String),
             description: code?.description ?? '',
             emailReference: code?.emailReference ?? '',
         });
@@ -1090,6 +1138,8 @@ export class PromoCode extends LitElement {
                         </div>
                     `)}
 
+                    ${when(isAccess && this.showFreeItems(data), () => this.renderFreeItems(data))}
+
                     <div class="section-card">
                         <div class="dialog-section-header"><sl-icon name="card-text"></sl-icon>${t('admin.promo-code.details')}</div>
                         <div class="section-body row" style="--alfio-row-cols: 2">
@@ -1149,6 +1199,63 @@ export class PromoCode extends LitElement {
                     ${repeat(categoryIds, id => id, id => html`<sl-option value=${String(id)}>${data.ticketCategoriesById[id]?.name ?? id}</sl-option>`)}
                 `))}
         `)}`;
+    }
+
+    /**
+     * Once a code has been used its free options are frozen, to keep track of why an option has been given for free.
+     * The server refuses the change, too.
+     */
+    private get freeItemsLocked(): boolean {
+        return (this.editingState?.code.useCount ?? 0) > 0;
+    }
+
+    private showFreeItems(data: LoadData): boolean {
+        if (this.freeItemsLocked) {
+            return (this.editingState?.code.additionalServiceIds ?? []).length > 0;
+        }
+        return data.additionalItems.length > 0;
+    }
+
+    private renderFreeItems(data: LoadData): TemplateResult {
+        return html`
+            <div class="section-card free-items">
+                <div class="dialog-section-header"><sl-icon name="cart-plus"></sl-icon>${t('admin.promo-code.free-items')}</div>
+                <div class="section-body">
+                    ${when(this.freeItemsLocked,
+                        () => html`
+                            <sl-input name="freeItems" label=${t('admin.page-title.additional-options')} readonly help-text=${t('admin.promo-code.free-items.locked')}
+                                      .value=${this.freeItemNames(this.editingState!.code, data)}></sl-input>
+                        `,
+                        () => html`
+                            <div class="text-muted">${t('admin.promo-code.free-items.help')}</div>
+                            ${this.#codeForm.field({ name: 'freeItems' }, field => html`
+                                ${repeat(data.additionalItems, item => item.id, item => html`
+                                    <sl-checkbox value=${String(item.id)} .checked=${field.state.value.includes(String(item.id))}
+                                                 @sl-change=${(e: Event) => {
+                                                     const others = field.state.value.filter(id => id !== String(item.id));
+                                                     if ((e.target as SlCheckbox).checked) {
+                                                         others.push(String(item.id));
+                                                     }
+                                                     field.handleChange(others);
+                                                 }}>${itemTitle(item)}</sl-checkbox>
+                                `)}
+                            `)}
+                        `)}
+                </div>
+            </div>
+        `;
+    }
+
+    private selectedFreeItems(values: CodeFormValues, data: LoadData): number[] {
+        if (this.pendingCodeType !== 'ACCESS') {
+            return [];
+        }
+        if (this.freeItemsLocked) {
+            // exactly what is stored: the server refuses any difference
+            return this.editingState!.code.additionalServiceIds;
+        }
+        // without the options which have been deleted from the event in the meantime
+        return data.additionalItems.map(item => item.id).filter(id => values.freeItems.includes(String(id)));
     }
 
     private renderDiscountCategories(data: LoadData, submitted: boolean): TemplateResult {
@@ -1280,6 +1387,7 @@ export class PromoCode extends LitElement {
             maxUsage,
             description: values.description,
             emailReference: values.emailReference.trim(),
+            additionalServiceIds: this.selectedFreeItems(values, data),
         };
         const currencyCode = data.event?.currency ?? values.currencyCode;
         this.saving = true;

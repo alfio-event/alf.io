@@ -161,7 +161,7 @@ public class DataMigrator {
             var additionalServices = additionalServiceRepository.loadAllForEvent(event.getId());
             var reservationsToUpdate = byReservationId.values().stream()
                 .map(ticketsReservationAndTransactions -> {
-                    var tickets = ticketsReservationAndTransactions.stream().map(TicketWithReservationAndTransaction::getTicket).collect(toList());
+                    var tickets = ticketsReservationAndTransactions.stream().map(TicketWithReservationAndTransaction::getTicket).toList();
                     var ticketReservation = ticketsReservationAndTransactions.getFirst().getTicketReservation();
                     var promoCodeDiscountId = ticketReservation.getPromoCodeDiscountId();
                     var discount = promoCodeDiscountId != null ? promoCodeDiscountRepository.findById(promoCodeDiscountId) : null;
@@ -306,7 +306,7 @@ public class DataMigrator {
         if(!matcher.find()) {
             return BigDecimal.ZERO;
         }
-        return new BigDecimal(matcher.group(1) + matcher.group(2).replaceAll("\\.", ""));
+        return new BigDecimal(matcher.group(1) + matcher.group(2).replace(".", ""));
     }
 
     private void migratePrices(final int eventId) {
@@ -316,7 +316,7 @@ public class DataMigrator {
             .stream()
             .flatMap(event -> {
                 //fill the event prices
-                boolean eventVatIncluded = (boolean) event.get("vat_included");
+                boolean eventVatIncluded = Boolean.TRUE.equals(event.get("vat_included"));
                 BigDecimal vatPercentage = Optional.ofNullable((BigDecimal) event.get("vat")).orElse(BigDecimal.ZERO);
                 int price = (int) event.get("regular_price_cts");
                 String currencyCode = (String) event.get("currency");
@@ -444,7 +444,7 @@ public class DataMigrator {
                     @Override
                     public Optional<PromoCodeDiscount> getDiscount() {
                         return Optional.ofNullable(ticket.get("discount_amount"))
-                            .map(amount -> new PromoCodeDiscount(0, "", eventId, null, null, null, (int) amount, PromoCodeDiscount.DiscountType.valueOf((String) ticket.get("discount_type")), "", null, null, null, PromoCodeDiscount.CodeType.DISCOUNT, null, currencyCode));
+                            .map(amount -> new PromoCodeDiscount(0, "", eventId, null, null, null, (int) amount, PromoCodeDiscount.DiscountType.valueOf((String) ticket.get("discount_type")), "", null, null, null, PromoCodeDiscount.CodeType.DISCOUNT, null, currencyCode, null));
                     }
                 });
             })

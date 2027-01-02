@@ -168,10 +168,23 @@ public interface PriceContainer {
 
 
     /**
+     * Signals that the whole price of this element is covered by the discount, i.e. the element is free.
+     * The default implementation returns {@code false}.
+     * @return true if the applied discount must be the full {@link #getSrcPriceCts()}
+     */
+    @JsonIgnore
+    default boolean isFullyDiscounted() {
+        return false;
+    }
+
+    /**
      * @return the discount applied, if any
      */
     @JsonIgnore
     default BigDecimal getAppliedDiscount() {
+        if (isFullyDiscounted()) {
+            return centsToUnit(getSrcPriceCts(), getCurrencyCode());
+        }
         return getDiscount()
             // do not take into account reservation-level discount or access codes
             .filter(discount -> discount.getDiscountType() != PromoCodeDiscount.DiscountType.FIXED_AMOUNT_RESERVATION && discount.getCodeType() != PromoCodeDiscount.CodeType.ACCESS)

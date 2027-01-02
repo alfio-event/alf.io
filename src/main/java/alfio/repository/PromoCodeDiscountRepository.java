@@ -18,6 +18,7 @@ package alfio.repository;
 
 import alfio.model.PromoCodeDiscount;
 import alfio.model.PromoCodeUsageResult;
+import alfio.model.support.JSONData;
 import ch.digitalfondue.npjt.Bind;
 import ch.digitalfondue.npjt.Query;
 import ch.digitalfondue.npjt.QueryRepository;
@@ -45,8 +46,8 @@ public interface PromoCodeDiscountRepository {
     Optional<PromoCodeDiscount> findOptionalById(@Bind("id") int id);
 
     @Query("""
-        insert into promo_code(promo_code, event_id_fk, organization_id_fk, valid_from, valid_to, discount_amount, discount_type, categories, max_usage, description, email_reference, code_type, hidden_category_id, currency_code) \
-         values (:promoCode, :eventId, :organizationId, :start, :end, :discountAmount, :discountType, :categories, :maxUsage, :description, :emailReference, :codeType, :hiddenCategoryId, :currencyCode)\
+        insert into promo_code(promo_code, event_id_fk, organization_id_fk, valid_from, valid_to, discount_amount, discount_type, categories, max_usage, description, email_reference, code_type, hidden_category_id, currency_code, additional_service_ids) \
+         values (:promoCode, :eventId, :organizationId, :start, :end, :discountAmount, :discountType, :categories, :maxUsage, :description, :emailReference, :codeType, :hiddenCategoryId, :currencyCode, :additionalServiceIds::jsonb)\
         """)
     int addPromoCode(@Bind("promoCode") String promoCode,
                      @Bind("eventId") Integer eventId,
@@ -61,7 +62,8 @@ public interface PromoCodeDiscountRepository {
                      @Bind("emailReference") String emailReference,
                      @Bind("codeType") PromoCodeDiscount.CodeType codeType,
                      @Bind("hiddenCategoryId") Integer hiddenCategoryId,
-                     @Bind("currencyCode") String currencyCode);
+                     @Bind("currencyCode") String currencyCode,
+                     @Bind("additionalServiceIds") @JSONData List<Integer> additionalServiceIds);
 
     @Query("""
         insert into promo_code(promo_code, event_id_fk, organization_id_fk, valid_from, valid_to, discount_amount, discount_type, categories, max_usage, description, email_reference, code_type, hidden_category_id) \
@@ -112,7 +114,7 @@ public interface PromoCodeDiscountRepository {
     @Query("update promo_code set valid_to = :end where id = :id")
     int updateEventPromoCodeEnd(@Bind("id") int id, @Bind("end") ZonedDateTime end);
 
-    @Query("update promo_code set valid_from = :start, valid_to = :end, max_usage = :maxUsage, categories = :categories, description = :description, email_reference = :emailReference, hidden_category_id = :hiddenCategoryId where id = :id")
+    @Query("update promo_code set valid_from = :start, valid_to = :end, max_usage = :maxUsage, categories = :categories, description = :description, email_reference = :emailReference, hidden_category_id = :hiddenCategoryId, additional_service_ids = :additionalServiceIds::jsonb where id = :id")
     int updateEventPromoCode(@Bind("id") int id,
                              @Bind("start") ZonedDateTime start,
                              @Bind("end") ZonedDateTime end,
@@ -120,7 +122,8 @@ public interface PromoCodeDiscountRepository {
                              @Bind("categories") String categories,
                              @Bind("description") String description,
                              @Bind("emailReference") String emailReference,
-                             @Bind("hiddenCategoryId") Integer hiddenCategoryId);
+                             @Bind("hiddenCategoryId") Integer hiddenCategoryId,
+                             @Bind("additionalServiceIds") @JSONData List<Integer> additionalServiceIds);
 
     @Query("select id from promo_code where code_type = 'ACCESS' and id = :id for update")
     Integer lockAccessCodeForUpdate(@Bind("id") int id);

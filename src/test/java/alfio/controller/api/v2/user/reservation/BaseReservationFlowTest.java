@@ -110,6 +110,7 @@ import static alfio.manager.support.extension.ExtensionEvent.*;
 import static alfio.model.system.ConfigurationKeys.TRANSLATION_OVERRIDE;
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -208,8 +209,6 @@ public abstract class BaseReservationFlowTest extends BaseIntegrationTest {
 
         hiddenCategoryId = ticketCategoryRepository.findAllTicketCategories(context.event.getId()).stream().filter(TicketCategory::isAccessRestricted).collect(Collectors.toList()).getFirst().getId();
 
-        eventManager.addPromoCode(HIDDEN_CODE, context.event.getId(), null, ZonedDateTime.now(clockProvider.getClock()).minusDays(2), context.event.getEnd().plusDays(2), 0, PromoCodeDiscount.DiscountType.NONE, null, null, "hidden", "test@test.ch", PromoCodeDiscount.CodeType.ACCESS, hiddenCategoryId, null);
-
 
         // add additional fields before and after, with one mandatory
         var af = new AdditionalFieldRequest(-1, true, "field1", "text", true, false,null, null, null,
@@ -232,6 +231,9 @@ public abstract class BaseReservationFlowTest extends BaseIntegrationTest {
         assertNotNull(addServRes.getBody());
         additionalServiceId = addServRes.getBody().getId();
         //
+
+        // the access code unlocks the hidden category and gives the additional item for free
+        eventManager.addPromoCode(HIDDEN_CODE, context.event.getId(), null, ZonedDateTime.now(clockProvider.getClock()).minusDays(2), context.event.getEnd().plusDays(2), 0, PromoCodeDiscount.DiscountType.NONE, null, null, "hidden", "test@test.ch", PromoCodeDiscount.CodeType.ACCESS, hiddenCategoryId, null, List.of(additionalServiceId));
 
         var af3 = new AdditionalFieldRequest(2, true, "field3", "text", true, false, null, null, null,
             Map.of("en", new EventModification.Description("field3 en", "", null)), addServRes.getBody(), null, null);
@@ -292,7 +294,7 @@ public abstract class BaseReservationFlowTest extends BaseIntegrationTest {
 
 
         {
-            Principal p = Mockito.mock(Principal.class);
+            Principal p = mock(Principal.class);
             when(p.getName()).thenReturn(context.userId);
             assertTrue(usersApiController.getAllOrganizations(p).stream().anyMatch(o -> context.event.getOrganizationId() == o.getId()));
             assertEquals(context.event.getOrganizationId(), usersApiController.getOrganization(context.event.getOrganizationId(), p).getId());
@@ -550,6 +552,14 @@ public abstract class BaseReservationFlowTest extends BaseIntegrationTest {
             assertEquals("1.00", hiddenCat.getFormattedFinalPrice());
             assertFalse(hiddenCat.isHasDiscount());
             assertTrue(hiddenCat.isAccessRestricted());
+
+            // the access code lists the additional item, so it is now offered for free
+            assertEquals(1, items2.additionalServices().size());
+            var freeItem = items2.additionalServices().get(0);
+            assertTrue(freeItem.isFree());
+            assertTrue(freeItem.isHasDiscount());
+            assertEquals("40.00", freeItem.getFormattedFinalPrice());
+            assertEquals("0.00", freeItem.getFormattedDiscountedPrice());
 
             // do a reservation for a hidden category+cancel
             var form = new ReservationForm();
